@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import streamlit as st
 
 from agent.graph import StudyMateAgent
-from agent.llm import DeepSeekLLM
+from agent.llm import DeepSeekLLM, has_api_key
 from storage.db import init_db, save_run
 
 init_db()
@@ -20,20 +20,26 @@ st.set_page_config(page_title="StudyMate 学习助手", page_icon="📚")
 st.title("📚 StudyMate —— 个性化课程学习规划与答疑助手")
 st.caption("ReAct + Reflection 智能体 · 知识库检索 / 联网检索 / 出题 / 学生作答 / 批改 / 反思")
 
-if "agent" not in st.session_state:
-    st.session_state.agent = StudyMateAgent(verbose=False)
 if "task" not in st.session_state:
     st.session_state.task = None
 if "seq" not in st.session_state:
     st.session_state.seq = 0
+if "agent" not in st.session_state:
+    st.session_state.agent = StudyMateAgent(verbose=False)
+elif not isinstance(st.session_state.agent.llm, DeepSeekLLM) and has_api_key():
+    # 检测到新配置的 API Key（.env / Windows 环境变量 / 侧栏输入）：自动切换到真实模型；
+    # 若正等待学生作答则暂不重建，避免丢失暂停点
+    if not (st.session_state.task and st.session_state.task.get("stage") == "awaiting"):
+        st.session_state.agent = StudyMateAgent(verbose=False)
 
 with st.sidebar:
     st.markdown("### ⚙️ 模型设置")
     if isinstance(st.session_state.agent.llm, DeepSeekLLM):
         st.success("当前模型：DeepSeek 真实接口")
     else:
-        st.warning("当前模型：本地离线模拟器（未检测到 DEEPSEEK_API_KEY）")
-        st.caption("离线模拟器只会做资料摘录与模板出题；填入 DeepSeek API Key 后由大模型综合检索资料生成讲解与题目。")
+        st.warning("当前模型：本地离线模拟器（未检测到可用的 DEEPSEEK_API_KEY）")
+        st.caption("已自动检查：进程环境变量 → StudyMate/.env → Windows 用户级/系统级环境变量。"
+                   "若刚设置过 Key，重启终端并重新运行 streamlit，或直接在此临时填入。")
         _key = st.text_input("临时填入 DeepSeek API Key（仅本次会话）", type="password", key="api_key_input")
         if st.button("应用 Key 并重建智能体") and _key.strip():
             os.environ["DEEPSEEK_API_KEY"] = _key.strip()

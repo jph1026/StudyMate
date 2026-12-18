@@ -44,7 +44,7 @@ class DeepSeekLLM(BaseLLM):
             resp = self.client.chat.completions.create(
                 model=self.model,
                 messages=[
-                    {"role": "system", "content": "你是一个结构化输出助手。严格只输出合法的 JSON，不要输出 Markdown 代码块、解释文字或多余标点；若无法完成则输出 {} 或 []。"},
+                    {"role": "system", "content": "你是一个严谨的学习助教。若用户要求输出 JSON，则严格只输出合法 JSON（不要 Markdown 代码块或解释文字）；若要求自然语言讲解，则直接输出通顺自然的正文，不要套 JSON 外壳。"},
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.2,
@@ -95,6 +95,24 @@ def parse_json(text, default=None):
             except Exception:
                 continue
     return default
+
+
+def extract_text(raw) -> str:
+    """把讲解类输出规整为正文：若模型仍套了 JSON（如 action_input.content）则取出正文。"""
+    s = str(raw or "").strip()
+    obj = parse_json(s, None)
+    if isinstance(obj, dict):
+        for key in ("content", "explanation", "explain", "answer", "text"):
+            if isinstance(obj.get(key), str) and len(obj[key].strip()) > 20:
+                return obj[key].strip()
+        ai = obj.get("action_input")
+        if isinstance(ai, dict):
+            for key in ("content", "explanation", "explain", "answer", "text", "message"):
+                if isinstance(ai.get(key), str) and len(ai[key].strip()) > 20:
+                    return ai[key].strip()
+        if isinstance(obj.get("message"), str) and len(obj["message"].strip()) > 20:
+            return obj["message"].strip()
+    return s
 
 
 class LocalSimLLM(BaseLLM):
@@ -256,10 +274,46 @@ def _load_dotenv():
         pass
 
 
+def _read_windows_env(name: str) -> str:
+    """读取 Windows 用户级/系统级环境变量（解决进程早于环境变量设置而继承不到的问题）。"""
+    try:
+        import winreg
+    except Exception:
+        return ""
+    targets = (
+        (winreg.HKEY_CURRENT_USER, "Environment"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+    )
+    for root, sub in targets:
+        try:
+            with winreg.OpenKey(root, sub) as k:
+                val, _ = winreg.QueryValueEx(k, name)
+            val = str(val or "").strip().strip('"').strip("'")
+            if val:
+                return val
+        except OSError:
+            continue
+    return ""
+
+
+def has_api_key() -> bool:
+    """是否具备可用的模型 API Key：当前进程环境变量 → .env → Windows 用户级/系统级环境变量。"""
+    if os.getenv("DEEPSEEK_API_KEY") or os.getenv("OPENAI_API_KEY"):
+        return True
+    _load_dotenv()
+    if os.getenv("DEEPSEEK_API_KEY") or os.getenv("OPENAI_API_KEY"):
+        return True
+    for name in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY"):
+        val = _read_windows_env(name)
+        if val:
+            os.environ[name] = val
+            return True
+    return False
+
+
 def get_llm(mode: str = "auto"):
     """mode: auto | deepseek | local"""
-    _load_dotenv()
-    has_key = bool(os.getenv("DEEPSEEK_API_KEY") or os.getenv("OPENAI_API_KEY"))
+    has_key = has_api_key()
     if mode == "deepseek" or (mode == "auto" and has_key):
         return DeepSeekLLM()
     return LocalSimLLM()

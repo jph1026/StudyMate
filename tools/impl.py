@@ -120,8 +120,8 @@ class QuizGenerator:
         from agent.llm import parse_json
         raw = self.llm.invoke(prompt)
         fallback = [{"question": f"关于{topic}的简答题", "reference_answer": context or "见课程资料"}]
-        items = parse_json(raw, fallback)
-        if not isinstance(items, list):
+        items = _as_question_list(parse_json(raw, None))
+        if not items:
             items = fallback
         return items[:num]
 
@@ -144,7 +144,23 @@ class AnswerGrader:
         fallback = {"score": 1 if cov >= 0.45 else 0, "correct": cov >= 0.45,
                     "feedback": f"作答要点与参考答案重合度约 {cov:.0%}"}
         result = parse_json(raw, fallback)
-        return result if isinstance(result, dict) else fallback
+        if isinstance(result, dict) and "score" not in result and isinstance(result.get("action_input"), dict):
+            result = result["action_input"]
+        return result if isinstance(result, dict) and "score" in result else fallback
+
+
+def _as_question_list(obj):
+    """从模型输出里取出题目数组（兼容被包了一层对象的情况）。"""
+    if isinstance(obj, list):
+        qs = [q for q in obj if isinstance(q, dict) and q.get("question")]
+        return qs or None
+    if isinstance(obj, dict):
+        for k in ("questions", "items", "quiz", "action_input", "data"):
+            if k in obj:
+                got = _as_question_list(obj[k])
+                if got:
+                    return got
+    return None
 
 
 # 工具注册表：Agent 按名调用

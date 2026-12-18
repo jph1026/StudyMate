@@ -8,12 +8,11 @@ import json
 import re
 import time
 from agent.state import AgentState
-from agent.llm import get_llm, parse_json
+from agent.llm import get_llm, parse_json, extract_text
 
 
 SYSTEM_ROLE = """你是 StudyMate，一名个性化课程学习助教。
-约束：优先依据检索资料作答；资料不足时明确说明，不得编造；每次只执行一个动作。
-输出：JSON，含 thought/action/action_input。"""
+约束：优先依据提供的检索资料作答；资料不足时明确说明，不得编造。"""
 
 
 class StudyMateAgent:
@@ -186,28 +185,29 @@ class StudyMateAgent:
                     continue
                 if state.get("source") == "web":
                     ctx = _web_context(state.get("web_refs", []))
-                    obs = self.llm.invoke(
+                    obs = extract_text(self.llm.invoke(
                         f"explain\ntopic={topic}\nrefs={ctx}\n"
                         "说明：知识库未收录该主题，以下 refs 是刚刚联网检索到的公开资料（标题与摘要）。"
                         "请先学习并综合这些资料，用条理清晰的中文讲解该主题的核心概念与要点，"
-                        "开头注明「知识库未收录，已联网检索学习」。只依据资料与公认学科知识，不要编造。\n"
+                        "开头注明「知识库未收录，已联网检索学习」。只依据资料与公认学科知识，不要编造。"
+                        "直接输出自然语言讲解正文，不要输出 JSON。\n"
                         f"{SYSTEM_ROLE}"
-                    )
+                    ))
                     self._log("THOUGHT", f"已获取 {len(state.get('web_refs', []))} 条联网检索结果，综合资料生成讲解")
                 elif state.get("general"):
-                    obs = self.llm.invoke(
+                    obs = extract_text(self.llm.invoke(
                         f"explain\ntopic={topic}\nrefs=\n"
                         "说明：知识库未收录且联网检索不可用，请基于通用学科知识讲解，"
-                        "并在开头注明「知识库未收录，以下为通用知识讲解」。\n"
+                        "并在开头注明「知识库未收录，以下为通用知识讲解」。直接输出自然语言讲解正文，不要输出 JSON。\n"
                         f"{SYSTEM_ROLE}"
-                    )
+                    ))
                     self._log("THOUGHT", "未获取到外部资料，按通用知识模式基于模型自身知识讲解")
                 else:
                     ctx = " ｜ ".join(r["text"] for r in state.get("kb_refs", [])[:3]).replace("\n", " ")[:1200]
-                    obs = self.llm.invoke(
+                    obs = extract_text(self.llm.invoke(
                         f"explain\ntopic={topic}\nrefs={ctx}\n"
-                        f"依据以上课程资料讲解该主题的核心知识点。\n{SYSTEM_ROLE}"
-                    )
+                        f"依据以上课程资料讲解该主题的核心知识点。直接输出自然语言讲解正文，不要输出 JSON。\n{SYSTEM_ROLE}"
+                    ))
                     self._log("THOUGHT", "已获得资料片段，据此生成讲解")
                 state["explanation"] = obs
                 self._log("ACTION", "llm.explain")
@@ -257,10 +257,20 @@ class StudyMateAgent:
                 self._log("OBSERVATION", f"本轮正确率 {score:.0%} ({correct}/{total})")
 
                 # Reflection 节点
-                raw = self.llm.invoke(f"reflect_check\nscore={score}\n{SYSTEM_ROLE}")
-                refl = parse_json(raw, {"pass": score >= 0.8, "analysis": "按正确率判定", "weak_points": [] if score >= 0.8 else ["概念辨析"]})
+                raw = self.llm.invoke(
+                    f"reflect_check\nscore={score}\n"
+                    + ('请判断学生本轮是否达到掌握标准（正确率≥80% 视为达标），仅输出 JSON：'
+                       '{"pass": true 或 false, "analysis": "简要分析", "weak_points": ["未达标时的薄弱知识点"]}\n')
+                    + SYSTEM_ROLE
+                )
+                refl = parse_json(raw, None)
                 if not isinstance(refl, dict) or "pass" not in refl:
-                    refl = {"pass": score >= 0.8, "analysis": "按正确率判定", "weak_points": [] if score >= 0.8 else ["概念辨析"]}
+                    inner = refl.get("action_input") if isinstance(refl, dict) else None
+                    if isinstance(inner, dict) and "pass" in inner:
+                        refl = inner
+                    else:
+                        refl = {"pass": score >= 0.8, "analysis": "按正确率判定",
+                                "weak_points": [] if score >= 0.8 else ["概念辨析"]}
                 self._log("REFLECT", f"判定 pass={refl['pass']}，{refl['analysis']}")
                 if not refl["pass"]:
                     for wp in refl.get("weak_points", []):
