@@ -77,6 +77,9 @@ class StudyMateAgent:
             "answers": [], "weak_points": [], "iterations": 0, "result": "", "need_reflect": True,
         }
         topic = _topic_from(goal)
+        if interactive:
+            # 交互模式一次只进行一轮「检索→讲解→出题→批改反思」，避免模型计划里的额外步骤再出一批题
+            state["plan"] = _canonical_plan(state["plan"], topic)
         return self._run_steps(state, topic, 0, student_answers, mode, interactive)
 
     def resume(self, state: AgentState, student_answers, mode: str = None) -> AgentState:
@@ -231,8 +234,14 @@ class StudyMateAgent:
                 if state.get("degraded") and not state.get("questions"):
                     self._log("THOUGHT", "前置工具不可用，无题目可批改，提前结束并保留降级结果")
                     continue
+                if not state.get("questions"):
+                    self._log("THOUGHT", "本轮没有生成题目，跳过批改与反思")
+                    if interactive:
+                        break
+                    continue
                 total = len(state.get("questions", []))
                 correct = 0
+                wrong_qs = []
                 for q in state.get("questions", []):
                     # 作答来源：策略字符串（perfect/poor）或逐题列表（交互模式=学生本人作答）
                     if isinstance(student_answers, str):
@@ -249,6 +258,8 @@ class StudyMateAgent:
                     ans_i += 1
                     g = self.tools["answer_grader"](q["question"], q["reference_answer"], stud)
                     correct += int(g.get("score", 0))
+                    if not int(g.get("score", 0)):
+                        wrong_qs.append(q)
                     state["answers"].append({**q, "student": stud, **g})
                     self._log("ACTION", f"answer_grader(question='{q['question'][:16]}...')")
                     self._log("OBSERVATION", f"correct={g['correct']}, score={g['score']}")
@@ -256,11 +267,12 @@ class StudyMateAgent:
                 state["score"] = score
                 self._log("OBSERVATION", f"本轮正确率 {score:.0%} ({correct}/{total})")
 
-                # Reflection 节点
+                # Reflection 节点：把答错的题目一并交给模型，便于定位具体薄弱知识点
+                wrong_brief = "；".join(q["question"][:40] for q in wrong_qs)[:300] or "无"
                 raw = self.llm.invoke(
-                    f"reflect_check\nscore={score}\n"
-                    + ('请判断学生本轮是否达到掌握标准（正确率≥80% 视为达标），仅输出 JSON：'
-                       '{"pass": true 或 false, "analysis": "简要分析", "weak_points": ["未达标时的薄弱知识点"]}\n')
+                    f"reflect_check\nscore={score}\nwrong_questions={wrong_brief}\n"
+                    + ('请判断学生本轮是否达到掌握标准（正确率≥80% 视为达标），结合 wrong_questions 指出具体薄弱知识点，仅输出 JSON：'
+                       '{"pass": true 或 false, "analysis": "简要分析", "weak_points": ["具体薄弱知识点，达标时为空数组"]}\n')
                     + SYSTEM_ROLE
                 )
                 refl = parse_json(raw, None)
@@ -273,12 +285,21 @@ class StudyMateAgent:
                                 "weak_points": [] if score >= 0.8 else ["概念辨析"]}
                 self._log("REFLECT", f"判定 pass={refl['pass']}，{refl['analysis']}")
                 if not refl["pass"]:
-                    for wp in refl.get("weak_points", []):
+                    wps = [str(x).strip() for x in refl.get("weak_points", []) if str(x).strip()]
+                    if not wps and wrong_qs:
+                        wps = [q["question"][:24] for q in wrong_qs[:2]]
+                    for wp in wps:
                         state["weak_points"].append(wp)
                         from storage.db import save_wrong_point
                         save_wrong_point(wp, state["goal"])
-                    self._log("REFLECT", "追加针对性变式题并更新学习计划")
-                    state["plan"].append(f"讲解知识点：{topic}（薄弱点补讲）")
+                    if interactive:
+                        self._log("REFLECT", f"定位薄弱点：{('、'.join(wps) or '见错题')}；已写入错题表，本轮结束（不自动再出题）")
+                    else:
+                        self._log("REFLECT", "追加针对性变式题并更新学习计划")
+                        state["plan"].append(f"讲解知识点：{topic}（薄弱点补讲）")
+                if interactive:
+                    # 交互模式：只批改学生刚提交的这一轮题目，不再执行计划中的后续步骤
+                    break
 
         if state.get("degraded") and not state.get("answers"):
             if state.get("degraded_reason") == "no_material":
@@ -326,6 +347,12 @@ def _topic_from(goal: str) -> str:
     if m3:
         return m3.group(1).strip()[:24]
     return "智能体基础"
+
+
+def _canonical_plan(plan, topic: str) -> list:
+    """交互模式固定执行一轮标准四步（检索→讲解→出题→批改反思），
+    避免模型计划里「根据讲解内容生成题目」这类含多个关键词的步骤被误判、或额外步骤再出一批题。"""
+    return [f"检索资料：{topic}", f"讲解知识点：{topic}", f"生成练习题：{topic}", "批改作答并反思"]
 
 
 def _web_context(refs, top: int = 5) -> str:
