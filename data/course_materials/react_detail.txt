@@ -1,0 +1,6 @@
+ReAct 详解
+Thought 思考阶段：智能体根据当前任务与历史观察，推理下一步应该做什么。
+Action 行动阶段：智能体选择一个工具并传入结构化参数执行。
+Observation 观察阶段：工具返回结果，智能体读取结果并更新自身状态。
+ReAct 的优势在于把推理链与可执行动作结合，让模型既能保持逻辑连贯，又能利用外部工具获取实时或精确信息。
+一个典型的 ReAct 轨迹形如：Thought → Action → Observation → Thought → ... → Finish。

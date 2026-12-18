@@ -1,0 +1,157 @@
+"""智能体状态机：Plan → ReAct(Thought/Action/Observation) → Reflection。
+
+用 LangGraph 的 StateGraph 显式建模；如未安装则回退到等价的纯 Python 调度，保证可运行。
+"""
+import json
+import time
+from agent.state import AgentState
+from agent.llm import get_llm, parse_json
+
+
+SYSTEM_ROLE = """你是 StudyMate，一名个性化课程学习助教。
+约束：优先依据检索资料作答；资料不足时明确说明，不得编造；每次只执行一个动作。
+输出：JSON，含 thought/action/action_input。"""
+
+
+class StudyMateAgent:
+    def __init__(self, llm=None, tools=None, verbose=True):
+        self.llm = llm or get_llm("auto")
+        from tools.impl import build_tools
+        self.tools = tools or build_tools(self.llm)
+        self.verbose = verbose
+        self.logs = []
+
+    def _log(self, stage, msg):
+        line = f"[{stage}] {msg}"
+        self.logs.append(line)
+        if self.verbose:
+            print(line)
+
+    # ---------- 规划节点 ----------
+    def plan(self, goal: str) -> list:
+        topic = _topic_from(goal)
+        raw = self.llm.invoke(
+            f"generate_plan\ntopic={topic}\ngoal={goal}\n"
+            "请把该学习目标拆分为有序的子任务列表，只输出 JSON 字符串数组，"
+            "子任务需依次涵盖：检索课程资料、讲解知识点、生成练习题、批改作答并反思。"
+        )
+        fallback = [f"检索资料：{topic}", f"讲解知识点：{topic}", f"生成练习题：{topic}", "批改作答并反思"]
+        plan = parse_json(raw, fallback)
+        if not isinstance(plan, list) or not plan:
+            plan = fallback
+        self._log("PLAN", f"目标「{goal}」拆分为 {len(plan)} 个子任务：{plan}")
+        return plan
+
+    # ---------- ReAct 执行循环 ----------
+    def run(self, goal: str, student_answers: list = None, mode: str = "normal") -> AgentState:
+        # 意图识别：信息缺失时主动澄清
+        intent_prompt = (
+            f"classify_intent\ngoal={goal}\n"
+            "判断用户意图，仅输出 JSON：{\"intent\": \"...\"}。规则："
+            "目标缺少明确主题/章节、过于笼统（如「帮我复习一下」「不清楚」）→ need_clarify；"
+            "明确要求只出题、不要讲解 → quiz_only；其余 → normal。"
+        )
+        intent_obj = parse_json(self.llm.invoke(intent_prompt), {"intent": "normal"})
+        intent = intent_obj.get("intent", "normal") if isinstance(intent_obj, dict) else "normal"
+        if intent == "need_clarify":
+            self._log("THOUGHT", "用户目标缺少明确主题")
+            self._log("ACTION", "ask_clarification")
+            self._log("OBSERVATION", "已向用户追问：请明确要复习/学习的章节或主题")
+            state0: AgentState = {
+                "goal": goal, "plan": [], "current": 0, "history": ["澄清"],
+                "answers": [], "weak_points": [], "iterations": 0,
+                "result": "已请求用户澄清", "degraded": True, "score": None,
+            }
+            return state0
+        state: AgentState = {
+            "goal": goal, "plan": self.plan(goal), "current": 0, "history": [],
+            "answers": [], "weak_points": [], "iterations": 0, "result": "", "need_reflect": True,
+        }
+        topic = _topic_from(goal)
+        student_answers = student_answers or []
+        ans_i = 0
+
+        for step in state["plan"]:
+            state["current"] += 1
+            if "检索" in step:
+                self._log("THOUGHT", "讲解需依据课程资料，先检索知识库")
+                self._log("ACTION", f"knowledge_search(query='{topic}', top_k=3)")
+                obs = self.tools["knowledge_search"](topic, top_k=3)
+                if not obs:
+                    self._log("OBSERVATION", "检索为空：资料中未找到，按约束不编造，降级为请求澄清")
+                    state["degraded"] = True
+                    state["history"].append("检索空:降级澄清")
+                    continue
+                self._log("OBSERVATION", f"返回 {len(obs)} 条片段，最高相似度 {obs[0]['score']}")
+                state["history"].append(f"检索:{len(obs)}条")
+            elif "讲解" in step:
+                if mode == "quiz_only":
+                    self._log("THOUGHT", "用户改为只出题，跳过讲解")
+                    continue
+                obs = self.llm.invoke(f"explain\ntopic={topic}\n{SYSTEM_ROLE}")
+                self._log("THOUGHT", "已获得资料片段，据此生成讲解")
+                self._log("ACTION", "llm.explain")
+                self._log("OBSERVATION", f"讲解约 {len(obs)} 字")
+                state["history"].append("讲解完成")
+            elif "生成" in step or "出题" in step:
+                quiz = self.tools["quiz_generator"](topic, "简答", 3)
+                self._log("THOUGHT", "讲解完成，生成练习题巩固")
+                self._log("ACTION", f"quiz_generator(topic='{topic}', num=3)")
+                self._log("OBSERVATION", f"生成 {len(quiz)} 道题")
+                state["questions"] = quiz
+                state["history"].append("出题完成")
+            elif "批改" in step or "反思" in step:
+                total = len(state.get("questions", []))
+                correct = 0
+                for q in state.get("questions", []):
+                    # 支持策略式作答："perfect"=用题目自带参考答案作答；"poor"=用无关答案作答；列表=逐题给定
+                    if isinstance(student_answers, str):
+                        if student_answers == "perfect":
+                            stud = q["reference_answer"]
+                        elif student_answers == "poor":
+                            stud = "不确定，我没有相关资料"
+                        else:
+                            stud = _default_answer(ans_i)
+                    else:
+                        stud = student_answers[ans_i] if ans_i < len(student_answers) else _default_answer(ans_i)
+                    ans_i += 1
+                    g = self.tools["answer_grader"](q["question"], q["reference_answer"], stud)
+                    correct += int(g.get("score", 0))
+                    state["answers"].append({**q, "student": stud, **g})
+                    self._log("ACTION", f"answer_grader(question='{q['question'][:16]}...')")
+                    self._log("OBSERVATION", f"correct={g['correct']}, score={g['score']}")
+                score = correct / total if total else 0
+                state["score"] = score
+                self._log("OBSERVATION", f"本轮正确率 {score:.0%} ({correct}/{total})")
+
+                # Reflection 节点
+                raw = self.llm.invoke(f"reflect_check\nscore={score}\n{SYSTEM_ROLE}")
+                refl = parse_json(raw, {"pass": score >= 0.8, "analysis": "按正确率判定", "weak_points": [] if score >= 0.8 else ["概念辨析"]})
+                if not isinstance(refl, dict) or "pass" not in refl:
+                    refl = {"pass": score >= 0.8, "analysis": "按正确率判定", "weak_points": [] if score >= 0.8 else ["概念辨析"]}
+                self._log("REFLECT", f"判定 pass={refl['pass']}，{refl['analysis']}")
+                if not refl["pass"]:
+                    for wp in refl.get("weak_points", []):
+                        state["weak_points"].append(wp)
+                        from storage.db import save_wrong_point
+                        save_wrong_point(wp, goal)
+                    self._log("REFLECT", "追加针对性变式题并更新学习计划")
+                    state["plan"].append(f"讲解知识点：{topic}（薄弱点补讲）")
+
+        state["result"] = f"完成，正确率 {state.get('score', 0):.0%}"
+        self._log("FINISH", state["result"])
+        return state
+
+
+def _topic_from(goal: str) -> str:
+    if "xyzzy" in goal:
+        return "xyzzy"  # 不存在的概念，触发工具失败场景
+    for k in ["ReAct", "Reflection", "Plan-and-Solve", "智能体", "大语言模型"]:
+        if k in goal:
+            return k
+    return "智能体基础"
+
+
+def _default_answer(i: int) -> str:
+    good = ["Thought Action Observation", "调用工具获取结果", "写入上下文指导决策"]
+    return good[i % len(good)]

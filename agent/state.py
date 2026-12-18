@@ -1,0 +1,18 @@
+"""智能体状态定义：用 TypedDict 显式建模多步骤任务状态。"""
+from typing import TypedDict, List, Dict, Any, Optional
+
+
+class AgentState(TypedDict, total=False):
+    goal: str                      # 用户目标
+    params: dict                   # 解析出的结构化参数
+    plan: list                  # 子任务计划
+    current: int               # 当前子任务下标
+    thought: str                  # 本轮思考
+    action: str                   # 本轮动作
+    observation: str              # 工具观察
+    history: List[str]            # 执行轨迹(可解释)
+    answers: List[Dict[str, Any]] # 作答与批改结果
+    weak_points: List[str]        # 薄弱知识点
+    iterations: int               # 迭代次数
+    result: str                   # 最终结果
+    need_reflect: bool            # 是否需要反思

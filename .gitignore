@@ -1,0 +1,22 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 虚拟环境
+venv/
+.venv/
+
+# 本地数据库（运行生成，不含源代码）
+storage/*.db
+
+# 环境变量 / 密钥（切勿提交）
+.env
+*.key
+DEEPSEEK_API_KEY
+
+# 编辑器 / 系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

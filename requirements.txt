@@ -1,0 +1,7 @@
+numpy
+faiss-cpu
+pydantic
+langgraph
+langchain-core
+streamlit
+openai
