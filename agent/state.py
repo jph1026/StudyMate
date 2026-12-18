@@ -21,3 +21,4 @@ class AgentState(TypedDict, total=False):
     need_reflect: bool            # 是否需要反思
     degraded: bool                # 是否处于降级路径（工具失败/资料缺失）
     tool_failures: int            # 工具真实抛出异常的累计次数
+    awaiting_answers: bool        # 交互模式：题目已生成、暂停等待学生作答

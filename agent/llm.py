@@ -120,9 +120,11 @@ class LocalSimLLM(BaseLLM):
             ]
             return json.dumps(plan, ensure_ascii=False)
         if "classify_intent" in p:
-            if "只出题" in p or "不要讲解" in p:
+            # 只看用户的 goal 行，避免把提示词里的规则示例误判成意图
+            g = _extract(p, "goal=", default="")
+            if "只出题" in g or "不要讲解" in g:
                 return json.dumps({"intent": "quiz_only"}, ensure_ascii=False)
-            if "不清楚" in p or "帮我复习" in p:
+            if "不清楚" in g or "帮我复习" in g:
                 return json.dumps({"intent": "need_clarify"}, ensure_ascii=False)
             return json.dumps({"intent": "normal"}, ensure_ascii=False)
         if "reflect_check" in p:

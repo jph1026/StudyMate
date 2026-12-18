@@ -1,6 +1,8 @@
 """智能体状态机：Plan → ReAct(Thought/Action/Observation) → Reflection。
 
 用 LangGraph 的 StateGraph 显式建模；如未安装则回退到等价的纯 Python 调度，保证可运行。
+支持交互模式：出题后暂停等待学生作答（state["awaiting_answers"]=True），
+调用 resume(state, answers) 后继续批改与反思。
 """
 import json
 import time
@@ -20,6 +22,7 @@ class StudyMateAgent:
         self.tools = tools or build_tools(self.llm)
         self.verbose = verbose
         self.logs = []
+        self._pending = None
         # 把 LLM 每次真实调用（model / response id / token / 耗时）写入执行日志
         if hasattr(self.llm, "set_logger"):
             self.llm.set_logger(self._log)
@@ -46,7 +49,10 @@ class StudyMateAgent:
         return plan
 
     # ---------- ReAct 执行循环 ----------
-    def run(self, goal: str, student_answers: list = None, mode: str = "normal") -> AgentState:
+    def run(self, goal: str, student_answers=None, mode: str = "normal",
+            interactive: bool = False) -> AgentState:
+        self.logs = []          # 每次任务独立记录日志
+        self._pending = None
         # 意图识别：信息缺失时主动澄清
         intent_prompt = (
             f"classify_intent\ngoal={goal}\n"
@@ -71,11 +77,38 @@ class StudyMateAgent:
             "answers": [], "weak_points": [], "iterations": 0, "result": "", "need_reflect": True,
         }
         topic = _topic_from(goal)
-        student_answers = student_answers or []
-        ans_i = 0
+        return self._run_steps(state, topic, 0, student_answers, mode, interactive)
 
-        for step in state["plan"]:
+    def resume(self, state: AgentState, student_answers, mode: str = None) -> AgentState:
+        """学生提交作答后，从暂停处（批改与反思步骤）继续执行同一任务。"""
+        pending = self._pending
+        if not pending:
+            raise RuntimeError("当前没有等待作答的任务，无法恢复执行")
+        self._pending = None
+        state["awaiting_answers"] = False
+        # 在暂停点写一条观察，说明收到的是学生本人的作答
+        self._log("OBSERVATION", f"收到学生提交的 {len(student_answers)} 题作答，进入批改")
+        return self._run_steps(state, pending["topic"], pending["next_index"],
+                               student_answers, mode or pending["mode"], interactive=True)
+
+    def _run_steps(self, state: AgentState, topic: str, start_index: int,
+                   student_answers, mode: str, interactive: bool) -> AgentState:
+        ans_i = 0
+        i = start_index
+        while i < len(state["plan"]):
+            step = state["plan"][i]
+
+            # 交互暂停：题目已生成且尚未提交作答 → 停在批改步骤之前，等待学生作答
+            if ("批改" in step or "反思" in step) and interactive and student_answers is None \
+                    and state.get("questions"):
+                self._pending = {"next_index": i, "topic": topic, "mode": mode}
+                state["awaiting_answers"] = True
+                state["result"] = f"已生成 {len(state['questions'])} 道练习题，等待学生作答"
+                self._log("WAIT", f"题目已就绪（{len(state['questions'])} 道），暂停流程等待学生提交作答")
+                return state
+
             state["current"] += 1
+            i += 1
             if "检索" in step:
                 self._log("THOUGHT", "讲解需依据课程资料，先检索知识库")
                 self._log("ACTION", f"knowledge_search(query='{topic}', top_k=3)")
@@ -133,7 +166,7 @@ class StudyMateAgent:
                 total = len(state.get("questions", []))
                 correct = 0
                 for q in state.get("questions", []):
-                    # 支持策略式作答："perfect"=用题目自带参考答案作答；"poor"=用无关答案作答；列表=逐题给定
+                    # 作答来源：策略字符串（perfect/poor）或逐题列表（交互模式=学生本人作答）
                     if isinstance(student_answers, str):
                         if student_answers == "perfect":
                             stud = q["reference_answer"]
@@ -141,8 +174,10 @@ class StudyMateAgent:
                             stud = "不确定，我没有相关资料"
                         else:
                             stud = _default_answer(ans_i)
-                    else:
+                    elif student_answers:
                         stud = student_answers[ans_i] if ans_i < len(student_answers) else _default_answer(ans_i)
+                    else:
+                        stud = _default_answer(ans_i)
                     ans_i += 1
                     g = self.tools["answer_grader"](q["question"], q["reference_answer"], stud)
                     correct += int(g.get("score", 0))
@@ -163,7 +198,7 @@ class StudyMateAgent:
                     for wp in refl.get("weak_points", []):
                         state["weak_points"].append(wp)
                         from storage.db import save_wrong_point
-                        save_wrong_point(wp, goal)
+                        save_wrong_point(wp, state["goal"])
                     self._log("REFLECT", "追加针对性变式题并更新学习计划")
                     state["plan"].append(f"讲解知识点：{topic}（薄弱点补讲）")
 
