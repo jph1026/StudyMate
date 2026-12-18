@@ -132,21 +132,45 @@ class AnswerGrader:
         self.llm = llm
 
     def __call__(self, question: str, reference_answer: str, student_answer: str):
+        # 空白/明显未作答直接判错，不调用模型：避免模型把“空”误当成“默认正确”，同时不浪费 token
+        stud = str(student_answer or "").strip()
+        _no_answer = re.fullmatch(
+            r"[（(\[【]?\s*(?:未填写|未作答|空白|无|没有|不知道|不会|不清楚|没学过|暂无|略)\s*[）)\]】]?[。.!！~～…\s]*",
+            stud,
+        )
+        if not stud or not re.search(r"[0-9A-Za-z\u4e00-\u9fff]", stud) or _no_answer:
+            return {
+                "score": 0,
+                "correct": False,
+                "feedback": "未作答或明确表示不会，本题不得分。请根据参考答案补充你的回答后再提交。",
+            }
         prompt = (
             f"grade\nquestion={question}\nreference={reference_answer}\n"
-            f"student={student_answer}\n"
-            "请按 JSON 输出 score(0/1)、correct(bool)、feedback。"
+            f"student={stud}\n"
+            "评分规则：只依据 student 的实际内容评判，不得臆造学生没有写出的要点，也不要因为参考答案本身正确就给分；"
+            "student 未覆盖 reference 的核心要点（或答非所问、只写「不知道/不会」等）必须 score=0、correct=false。"
+            "仅输出 JSON：{\"score\": 0 或 1, \"correct\": false 或 true, \"feedback\": \"针对学生作答的简短评语\"}。"
         )
         from agent.llm import parse_json, _tokens
         raw = self.llm.invoke(prompt)
-        ref_t, ans_t = _tokens(reference_answer), _tokens(student_answer)
+        ref_t, ans_t = _tokens(reference_answer), _tokens(stud)
         cov = len(ref_t & ans_t) / max(1, min(len(ref_t), len(ans_t)))
         fallback = {"score": 1 if cov >= 0.45 else 0, "correct": cov >= 0.45,
                     "feedback": f"作答要点与参考答案重合度约 {cov:.0%}"}
         result = parse_json(raw, fallback)
         if isinstance(result, dict) and "score" not in result and isinstance(result.get("action_input"), dict):
             result = result["action_input"]
-        return result if isinstance(result, dict) and "score" in result else fallback
+        if not isinstance(result, dict) or "score" not in result:
+            return fallback
+        # 统一 score 为 0/1，并强制 correct 与 score 一致（防止模型返回 score=0 却 correct=true 之类的矛盾）
+        raw_score = result.get("score")
+        try:
+            score = 1 if float(raw_score) >= 0.5 else 0
+        except (TypeError, ValueError):
+            score = 1 if result.get("correct") is True else 0
+        result["score"] = score
+        result["correct"] = bool(score)
+        return result
 
 
 def _as_question_list(obj):
