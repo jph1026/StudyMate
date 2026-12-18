@@ -132,17 +132,49 @@ class StudyMateAgent:
                     state["history"].append(f"工具失败:{type(last_err).__name__}")
                     continue
                 if not obs:
-                    if mode == "general":
-                        # 通用知识模式：知识库未收录该主题时不降级，由模型基于自身学科知识回答并明确标注
-                        self._log("OBSERVATION", "检索为空：知识库未收录该主题，切换通用知识模式（基于模型自身知识，标注非课程资料）")
-                        state["general"] = True
-                        state["history"].append("检索空:通用知识")
+                    if mode == "normal":
+                        # 课程资料模式：严格依据课程资料，未收录则不编造并提示补充资料
+                        self._log("OBSERVATION", "检索为空：资料中未找到，按约束不编造，降级为请求澄清")
+                        state["degraded"] = True
+                        state["degraded_reason"] = "no_material"
+                        state["history"].append("检索空:降级澄清")
                         continue
-                    self._log("OBSERVATION", "检索为空：资料中未找到，按约束不编造，降级为请求澄清")
+                    # 通用知识模式 / 只出题模式：课程资料未收录 → 联网检索公开资料并学习
+                    self._log("THOUGHT", "课程资料未收录该主题，改用联网检索获取公开资料")
+                    self._log("ACTION", f"web_search(query='{topic}', top_k=5)")
+                    results, web_err = [], None
+                    try:
+                        results = self.tools["web_search"](topic, top_k=5)
+                    except Exception as e:
+                        web_err = e
+                    if results:
+                        state["web_refs"] = results
+                        state["source"] = "web"
+                        self._log("OBSERVATION",
+                                  f"联网检索返回 {len(results)} 条结果（已按主题相关度排序）："
+                                  + "；".join(r["title"][:28] for r in results[:3]))
+                        state["history"].append(f"联网检索:{len(results)}条")
+                        continue
+                    if web_err is not None:
+                        self._log("OBSERVATION",
+                                  f"工具调用失败：web_search 抛出 {type(web_err).__name__}: {str(web_err)[:80]}")
+                        state["history"].append(f"联网失败:{type(web_err).__name__}")
+                    else:
+                        self._log("OBSERVATION", "联网检索未返回相关结果")
+                        state["history"].append("联网检索:0条")
+                    if mode == "general":
+                        # 联网也不可用：回退模型自身通用知识并明确标注
+                        self._log("THOUGHT", "联网检索不可用，回退通用知识模式：由模型自身知识回答并标注非课程资料")
+                        state["general"] = True
+                        state["source"] = "model"
+                        state["history"].append("回退:模型自身知识")
+                        continue
                     state["degraded"] = True
                     state["degraded_reason"] = "no_material"
                     state["history"].append("检索空:降级澄清")
                     continue
+                state["kb_refs"] = obs
+                state["source"] = "course"
                 self._log("OBSERVATION", f"返回 {len(obs)} 条片段，最高相似度 {obs[0]['score']}")
                 state["history"].append(f"检索:{len(obs)}条")
             elif "讲解" in step:
@@ -152,16 +184,32 @@ class StudyMateAgent:
                 if mode == "quiz_only":
                     self._log("THOUGHT", "用户改为只出题，跳过讲解")
                     continue
-                if state.get("general"):
+                if state.get("source") == "web":
+                    ctx = _web_context(state.get("web_refs", []))
                     obs = self.llm.invoke(
-                        f"explain\ntopic={topic}\n"
-                        "说明：知识库未收录该主题，请基于通用学科知识讲解，并在开头注明「知识库未收录，以下为通用知识讲解」。\n"
+                        f"explain\ntopic={topic}\nrefs={ctx}\n"
+                        "说明：知识库未收录该主题，以下 refs 是刚刚联网检索到的公开资料（标题与摘要）。"
+                        "请先学习并综合这些资料，用条理清晰的中文讲解该主题的核心概念与要点，"
+                        "开头注明「知识库未收录，已联网检索学习」。只依据资料与公认学科知识，不要编造。\n"
                         f"{SYSTEM_ROLE}"
                     )
+                    self._log("THOUGHT", f"已获取 {len(state.get('web_refs', []))} 条联网检索结果，综合资料生成讲解")
+                elif state.get("general"):
+                    obs = self.llm.invoke(
+                        f"explain\ntopic={topic}\nrefs=\n"
+                        "说明：知识库未收录且联网检索不可用，请基于通用学科知识讲解，"
+                        "并在开头注明「知识库未收录，以下为通用知识讲解」。\n"
+                        f"{SYSTEM_ROLE}"
+                    )
+                    self._log("THOUGHT", "未获取到外部资料，按通用知识模式基于模型自身知识讲解")
                 else:
-                    obs = self.llm.invoke(f"explain\ntopic={topic}\n{SYSTEM_ROLE}")
+                    ctx = " ｜ ".join(r["text"] for r in state.get("kb_refs", [])[:3]).replace("\n", " ")[:1200]
+                    obs = self.llm.invoke(
+                        f"explain\ntopic={topic}\nrefs={ctx}\n"
+                        f"依据以上课程资料讲解该主题的核心知识点。\n{SYSTEM_ROLE}"
+                    )
+                    self._log("THOUGHT", "已获得资料片段，据此生成讲解")
                 state["explanation"] = obs
-                self._log("THOUGHT", "已获得资料片段，据此生成讲解")
                 self._log("ACTION", "llm.explain")
                 self._log("OBSERVATION", f"讲解约 {len(obs)} 字")
                 state["history"].append("讲解完成")
@@ -169,7 +217,11 @@ class StudyMateAgent:
                 if state.get("degraded"):
                     self._log("THOUGHT", "资料不可用，跳过出题，避免无依据命题")
                     continue
-                quiz = self.tools["quiz_generator"](topic, "简答", 3)
+                if state.get("source") == "web":
+                    refs_ctx = _web_context(state.get("web_refs", []))
+                else:
+                    refs_ctx = " ｜ ".join(r["text"] for r in state.get("kb_refs", [])[:3])[:1200]
+                quiz = self.tools["quiz_generator"](topic, "简答", 3, refs=refs_ctx)
                 self._log("THOUGHT", "讲解完成，生成练习题巩固")
                 self._log("ACTION", f"quiz_generator(topic='{topic}', num=3)")
                 self._log("OBSERVATION", f"生成 {len(quiz)} 道题")
@@ -221,7 +273,7 @@ class StudyMateAgent:
         if state.get("degraded") and not state.get("answers"):
             if state.get("degraded_reason") == "no_material":
                 state["result"] = ("知识库未收录该主题：按约束不编造内容；请把对应课程资料（.txt/.md）"
-                                   "放入 data/course_materials/，或切换到「通用知识模式」再提问")
+                                   "放入 data/course_materials/，或切换到「通用知识模式」自动联网检索公开资料后再提问")
             else:
                 state["result"] = "工具异常已降级处理：未编造资料，已提示用户稍后重试"
         else:
@@ -253,7 +305,23 @@ def _topic_from(goal: str) -> str:
         topic = topic.strip(" 的")
         if topic:
             return topic[:24]
+    # 问答式目标：「什么是量子纠缠」「熵增定律是什么意思」「解释一下TCP三次握手」
+    m2 = re.match(r"^(?:请|麻烦|帮我|帮忙)?\s*(?:什么是|什么叫|请问什么是|解释一下|介绍一下|讲讲|说说)\s*(.+)$",
+                  goal.strip())
+    if m2:
+        topic = re.split(r"[，,。；;.!！?？]", m2.group(1))[0].strip(" 的")
+        if topic:
+            return topic[:24]
+    m3 = re.match(r"^(.{2,24}?)(?:是什么|是什么意思|的含义是什么|怎么理解)[?？。\s]*$", goal.strip())
+    if m3:
+        return m3.group(1).strip()[:24]
     return "智能体基础"
+
+
+def _web_context(refs, top: int = 5) -> str:
+    """把联网检索结果拼成单行参考资料，供讲解与出题提示词使用。"""
+    parts = [f"[{i}] {r.get('title', '')}：{r.get('snippet', '')}" for i, r in enumerate(refs[:top], 1)]
+    return " ｜ ".join(parts).replace("\n", " ")[:1600]
 
 
 def _default_answer(i: int) -> str:

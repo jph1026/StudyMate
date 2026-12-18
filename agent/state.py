@@ -24,3 +24,6 @@ class AgentState(TypedDict, total=False):
     awaiting_answers: bool        # 交互模式：题目已生成、暂停等待学生作答
     degraded_reason: str          # 降级原因：tool_error / no_material
     general: bool                 # 通用知识模式：知识库未收录，由模型自身知识回答
+    kb_refs: List[Dict[str, Any]] # 课程知识库检索到的片段
+    web_refs: List[Dict[str, Any]] # 联网检索到的公开资料（title / snippet / url）
+    source: str                   # 知识来源：course（课程资料）/ web（联网检索）/ model（模型自身知识）

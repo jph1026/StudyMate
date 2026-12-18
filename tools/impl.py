@@ -7,19 +7,40 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 
 
 def load_docs():
-    """加载课程资料：data/course_materials/*.txt，按段落切块。"""
+    """加载课程资料：data/course_materials/*.txt|*.md，按段落切块。"""
     docs = []
     mdir = os.path.join(DATA_DIR, "course_materials")
     if not os.path.isdir(mdir):
         return docs
     for fn in sorted(os.listdir(mdir)):
-        if not fn.endswith(".txt"):
+        if not fn.lower().endswith((".txt", ".md")):
             continue
-        with open(os.path.join(mdir, fn), encoding="utf-8") as f:
+        with open(os.path.join(mdir, fn), encoding="utf-8", errors="ignore") as f:
             text = f.read()
         for i, para in enumerate([p.strip() for p in text.split("\n") if p.strip()]):
             docs.append({"text": para, "source": f"{fn}#p{i}"})
     return docs
+
+
+_STOP_QUERY = {"什么", "怎么", "如何", "中的", "以及", "一个", "我们", "可以",
+               "学习", "复习", "讲解", "一下", "帮我", "请问", "关于"}
+
+
+def _query_terms(text: str) -> set:
+    """抽取主题词：英文/数字按词，中文按二元组。"""
+    t = (text or "").lower()
+    toks = set(re.findall(r"[a-z0-9]{2,}", t))
+    zh = re.sub(r"[^\u4e00-\u9fff]", "", t)
+    toks |= {zh[i:i + 2] for i in range(len(zh) - 1)}
+    return toks - _STOP_QUERY
+
+
+def _covered(query: str, text: str) -> bool:
+    """主题覆盖判断：向量相似度可能因哈希碰撞误命中，这里要求资料里真的出现主题词。"""
+    q = _query_terms(query)
+    if not q:
+        return True
+    return bool(q & _query_terms(text))
 
 
 class KnowledgeSearch:
@@ -64,6 +85,8 @@ class KnowledgeSearch:
                 continue
             if float(s) < 0.3:   # 相似度阈值：过低视为资料未找到
                 continue
+            if not _covered(query, self.docs[i]["text"]):  # 主题词必须真实出现在资料中
+                continue
             out.append({
                 "text": self.docs[i]["text"],
                 "source": self.docs[i]["source"],
@@ -78,19 +101,28 @@ class QuizGenerator:
         self.llm = llm
         self.search = search
 
-    def __call__(self, topic: str, question_type: str = "简答", num: int = 3):
-        refs = self.search(topic, top_k=2)
-        context = "\n".join(r["text"] for r in refs)
+    def __call__(self, topic: str, question_type: str = "简答", num: int = 3, refs=None):
+        """refs 可由 Agent 直接传入（课程资料片段或联网检索结果），不再重复检索知识库。"""
+        if refs is None:
+            refs = self.search(topic, top_k=3)
+        if isinstance(refs, str):
+            context = refs
+        else:
+            context = " ｜ ".join(
+                (r.get("text") if isinstance(r, dict) else str(r)) for r in refs
+            )
+        context = context.replace("\n", " ")[:1200]
         prompt = (
             f"quiz topic={topic}\nrefs={context}\ntype={question_type}, num={num}\n"
-            "请按 JSON 数组输出题目，每题含 question 与 reference_answer。"
-            "若 refs 为空，依据你的通用学科知识围绕 topic 出题。"
+            "请严格依据 refs 中的资料按 JSON 数组输出题目，每题含 question 与 reference_answer；"
+            "若 refs 为空，再依据你的通用学科知识围绕 topic 出题。"
         )
         from agent.llm import parse_json
         raw = self.llm.invoke(prompt)
-        items = parse_json(raw, [{"question": f"关于{topic}的简答题", "reference_answer": "见课程资料"}])
+        fallback = [{"question": f"关于{topic}的简答题", "reference_answer": context or "见课程资料"}]
+        items = parse_json(raw, fallback)
         if not isinstance(items, list):
-            items = [{"question": f"关于{topic}的简答题", "reference_answer": "见课程资料"}]
+            items = fallback
         return items[:num]
 
 
@@ -105,19 +137,23 @@ class AnswerGrader:
             f"student={student_answer}\n"
             "请按 JSON 输出 score(0/1)、correct(bool)、feedback。"
         )
-        from agent.llm import parse_json
+        from agent.llm import parse_json, _tokens
         raw = self.llm.invoke(prompt)
-        good = any(k in student_answer for k in ["Thought", "Action", "Observation", "思考", "行动", "观察"])
-        fallback = {"score": 1 if good else 0, "correct": good, "feedback": "按关键词判定"}
+        ref_t, ans_t = _tokens(reference_answer), _tokens(student_answer)
+        cov = len(ref_t & ans_t) / max(1, min(len(ref_t), len(ans_t)))
+        fallback = {"score": 1 if cov >= 0.45 else 0, "correct": cov >= 0.45,
+                    "feedback": f"作答要点与参考答案重合度约 {cov:.0%}"}
         result = parse_json(raw, fallback)
         return result if isinstance(result, dict) else fallback
 
 
 # 工具注册表：Agent 按名调用
 def build_tools(llm):
+    from tools.web import WebSearch
     search = KnowledgeSearch()
     return {
         "knowledge_search": search,
+        "web_search": WebSearch(),
         "quiz_generator": QuizGenerator(llm, search),
         "answer_grader": AnswerGrader(llm),
     }

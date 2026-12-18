@@ -142,31 +142,87 @@ class LocalSimLLM(BaseLLM):
             m = re.search(r"student=(.*?)\n", p, re.S)
             ans = m.group(1).strip() if m else ""
             ref_t, ans_t = _tokens(ref), _tokens(ans)
-            overlap = len(ref_t & ans_t) / max(1, len(ref_t))
-            good = overlap >= 0.5
+            # 学生作答要点被参考答案覆盖的比例（按较短一方归一，避免长参考答案误杀简短正确作答）
+            overlap = len(ref_t & ans_t) / max(1, min(len(ref_t), len(ans_t)))
+            good = overlap >= 0.45
             return json.dumps({
                 "score": 1 if good else 0,
                 "correct": good,
-                "feedback": f"与参考答案要点重合度 {overlap:.0%}" + ("，判定正确" if good else "，判定未掌握"),
+                "feedback": f"作答要点与参考答案重合度 {overlap:.0%}" + ("，判定正确" if good else "，判定未掌握"),
             }, ensure_ascii=False)
         if "explain" in p:
-            return ("依据课程资料：ReAct 范式通过 Thought（思考）、Action（行动）、"
-                    "Observation（观察）三个步骤交替进行，将推理与工具调用结合起来。")
+            topic = _extract(p, "topic=", default="该主题")
+            refs = _refs_from(p)
+            web = "联网检索" in p
+            if refs:
+                if web:
+                    lines = []
+                    for x in refs.split("｜"):
+                        x = x.strip()
+                        if not x:
+                            continue
+                        m = re.match(r"\[(\d+)\]\s*(.+?)：(.+)$", x)
+                        title, snip = (m.group(2), m.group(3)) if m else ("", x)
+                        body = [t for t in re.split(r"[。；;！!？?]", snip) if len(t) >= 10][:2]
+                        text = "。".join(body) if body else snip[:80]
+                        lines.append(f"{len(lines) + 1}. 《{title[:28]}》：{text}" if title else f"{len(lines) + 1}. {text}")
+                        if len(lines) >= 5:
+                            break
+                    return "知识库未收录，已联网检索学习（以下要点整理自刚刚检索到的公开资料）：\n" + "\n".join(lines)
+                return "依据课程资料：" + " ".join(_sentences(refs)[:5])
+            if "通用知识" in p:
+                return (f"知识库未收录，以下为通用知识讲解：\n「{topic}」是一个需要结合学科背景理解的主题。"
+                        "（当前是离线模拟器且未获取到联网资料，无法展开具体内容；"
+                        "可配置 DEEPSEEK_API_KEY 启用大模型讲解，或检查网络后重试联网检索。）")
+            return f"依据课程资料：已找到与「{topic}」相关的课程资料要点。"
         if "quiz" in p:
-            return json.dumps([
-                {"question": "ReAct 范式的三个核心步骤是什么？",
-                 "reference_answer": "Thought、Action、Observation"},
-                {"question": "Action 阶段的主要作用是什么？",
-                 "reference_answer": "调用外部工具并获取返回结果"},
-                {"question": "Observation 如何帮助下一步推理？",
-                 "reference_answer": "将工具返回结果写入上下文，指导下一步决策"},
-            ], ensure_ascii=False)
+            topic = _extract(p, "topic=", default="该主题")
+            refs = _refs_from(p)
+            items = [x.strip() for x in refs.split("｜") if x.strip()]
+            answers = []
+            for it in items:
+                it = re.sub(r"^\[\d+\]\s*", "", it)
+                if "：" in it[:40]:          # 联网结果形如「标题：摘要」，去掉标题保留摘要
+                    it = it.split("：", 1)[1]
+                sents = _sentences(it)
+                if sents:
+                    best = max(sents[:3], key=len)
+                    if best[:30] not in [a[:30] for a in answers]:
+                        answers.append(best[:120])
+            stems = [
+                f"什么是{topic}？请结合所学简要说明。",
+                f"请简述{topic}的核心内容或主要研究对象。",
+                f"请举出一个与{topic}相关的重要概念或方法，并说明其含义。",
+            ]
+            out = []
+            for i, stem in enumerate(stems):
+                ref_ans = answers[i] if i < len(answers) else (answers[0] if answers else f"围绕{topic}的核心概念作答（当前未检索到参考资料）")
+                out.append({"question": stem, "reference_answer": ref_ans})
+            return json.dumps(out, ensure_ascii=False)
         return "已完成处理。"
 
 
 def _extract(p: str, key: str, default: str = "") -> str:
     m = re.search(re.escape(key) + r"(.*?)\n", p)
     return m.group(1).strip() if m else default
+
+
+def _refs_from(p: str) -> str:
+    """提取提示词中 refs= 一行的参考资料（单行字符串，多个片段用 ｜ 分隔）。"""
+    m = re.search(r"^refs=(.*)$", p, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def _sentences(text: str) -> list:
+    """把参考资料切成较完整的句子，过滤过短碎片。"""
+    out = []
+    for s in re.split(r"[。；;！!？?\n｜|]", text or ""):
+        s = s.replace("[", " ").replace("]", " ")
+        s = re.sub(r"^\s*\d+\s+", "", s)  # 去掉 "[n] " 序号残片
+        s = re.sub(r"\.{2,}|…+", "", s).strip(" ，,、|")
+        if len(s) >= 10 and s not in out:
+            out.append(s)
+    return out
 
 
 def _tokens(text: str) -> set:
@@ -181,8 +237,28 @@ def _tokens(text: str) -> set:
     return toks
 
 
+def _load_dotenv():
+    """若项目根目录存在 .env（已被 .gitignore 忽略），自动加载其中的 KEY=VALUE。"""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip(), v.strip().strip('"').strip("'")
+                if k and v and not os.getenv(k):
+                    os.environ[k] = v
+    except OSError:
+        pass
+
+
 def get_llm(mode: str = "auto"):
     """mode: auto | deepseek | local"""
+    _load_dotenv()
     has_key = bool(os.getenv("DEEPSEEK_API_KEY") or os.getenv("OPENAI_API_KEY"))
     if mode == "deepseek" or (mode == "auto" and has_key):
         return DeepSeekLLM()

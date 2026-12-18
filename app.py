@@ -12,12 +12,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import streamlit as st
 
 from agent.graph import StudyMateAgent
+from agent.llm import DeepSeekLLM
 from storage.db import init_db, save_run
 
 init_db()
 st.set_page_config(page_title="StudyMate 学习助手", page_icon="📚")
 st.title("📚 StudyMate —— 个性化课程学习规划与答疑助手")
-st.caption("ReAct + Reflection 智能体 · 知识库检索 / 出题 / 学生作答 / 批改 / 反思")
+st.caption("ReAct + Reflection 智能体 · 知识库检索 / 联网检索 / 出题 / 学生作答 / 批改 / 反思")
 
 if "agent" not in st.session_state:
     st.session_state.agent = StudyMateAgent(verbose=False)
@@ -26,15 +27,29 @@ if "task" not in st.session_state:
 if "seq" not in st.session_state:
     st.session_state.seq = 0
 
+with st.sidebar:
+    st.markdown("### ⚙️ 模型设置")
+    if isinstance(st.session_state.agent.llm, DeepSeekLLM):
+        st.success("当前模型：DeepSeek 真实接口")
+    else:
+        st.warning("当前模型：本地离线模拟器（未检测到 DEEPSEEK_API_KEY）")
+        st.caption("离线模拟器只会做资料摘录与模板出题；填入 DeepSeek API Key 后由大模型综合检索资料生成讲解与题目。")
+        _key = st.text_input("临时填入 DeepSeek API Key（仅本次会话）", type="password", key="api_key_input")
+        if st.button("应用 Key 并重建智能体") and _key.strip():
+            os.environ["DEEPSEEK_API_KEY"] = _key.strip()
+            st.session_state.agent = StudyMateAgent(verbose=False)
+            st.rerun()
+    st.caption("也可在 StudyMate/.env 写入 DEEPSEEK_API_KEY=sk-... 永久生效（.env 已被 .gitignore 忽略）")
+
 goal = st.text_input("输入学习目标", "学习第3章ReAct范式并出3道题检验我")
 mode = st.selectbox(
     "执行模式",
-    ["normal", "quiz_only", "general"],
+    ["general", "normal", "quiz_only"],
     index=0,
     format_func=lambda m: {
-        "normal": "课程资料模式（讲解 + 出题 + 批改 + 反思）",
-        "quiz_only": "只出题（跳过讲解）",
-        "general": "通用知识模式（知识库未收录时由模型自身知识回答并标注）",
+        "general": "通用知识模式（先查课程资料；未收录自动联网检索学习）",
+        "normal": "课程资料模式（仅依据课程资料，未收录时提示补充）",
+        "quiz_only": "只出题（跳过讲解；未收录同样自动联网检索）",
     }.get(m, m),
 )
 
@@ -78,6 +93,24 @@ if not task:
 else:
     state = task["state"]
     seq = task["seq"]
+
+    source = state.get("source")
+    if source == "web":
+        web_refs = state.get("web_refs") or []
+        st.info(f"🌐 课程知识库未收录该主题，已自动联网检索 {len(web_refs)} 条公开资料，"
+                "并基于检索结果生成讲解与练习题。")
+        links = "；".join(
+            f"[{i}. {r.get('title', '')[:32]}]({r.get('url', '')})" if r.get("url") else f"{i}. {r.get('title', '')[:32]}"
+            for i, r in enumerate(web_refs, 1)
+        )
+        st.markdown(f"**参考来源：** {links}")
+        with st.expander("查看联网检索到的资料摘要", expanded=False):
+            for i, r in enumerate(web_refs, 1):
+                st.markdown(f"**{i}. {r.get('title', '')}** — {r.get('snippet', '')}")
+                if r.get("url"):
+                    st.caption(r["url"])
+    elif source == "model":
+        st.warning("未检索到课程资料，且联网检索不可用：以下内容由模型自身通用知识生成，非课程资料，仅供参考。")
 
     if state.get("explanation"):
         st.subheader("📖 知识点讲解")
