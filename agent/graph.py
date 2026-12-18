@@ -5,6 +5,7 @@
 调用 resume(state, answers) 后继续批改与反思。
 """
 import json
+import re
 import time
 from agent.state import AgentState
 from agent.llm import get_llm, parse_json
@@ -126,12 +127,20 @@ class StudyMateAgent:
                               f"工具调用失败：knowledge_search 连续 2 次抛出 {type(last_err).__name__}: {last_err}；"
                               "已按异常处理策略降级，不编造资料并提示用户稍后重试")
                     state["degraded"] = True
+                    state["degraded_reason"] = "tool_error"
                     state["tool_failures"] = state.get("tool_failures", 0) + 1
                     state["history"].append(f"工具失败:{type(last_err).__name__}")
                     continue
                 if not obs:
+                    if mode == "general":
+                        # 通用知识模式：知识库未收录该主题时不降级，由模型基于自身学科知识回答并明确标注
+                        self._log("OBSERVATION", "检索为空：知识库未收录该主题，切换通用知识模式（基于模型自身知识，标注非课程资料）")
+                        state["general"] = True
+                        state["history"].append("检索空:通用知识")
+                        continue
                     self._log("OBSERVATION", "检索为空：资料中未找到，按约束不编造，降级为请求澄清")
                     state["degraded"] = True
+                    state["degraded_reason"] = "no_material"
                     state["history"].append("检索空:降级澄清")
                     continue
                 self._log("OBSERVATION", f"返回 {len(obs)} 条片段，最高相似度 {obs[0]['score']}")
@@ -143,7 +152,14 @@ class StudyMateAgent:
                 if mode == "quiz_only":
                     self._log("THOUGHT", "用户改为只出题，跳过讲解")
                     continue
-                obs = self.llm.invoke(f"explain\ntopic={topic}\n{SYSTEM_ROLE}")
+                if state.get("general"):
+                    obs = self.llm.invoke(
+                        f"explain\ntopic={topic}\n"
+                        "说明：知识库未收录该主题，请基于通用学科知识讲解，并在开头注明「知识库未收录，以下为通用知识讲解」。\n"
+                        f"{SYSTEM_ROLE}"
+                    )
+                else:
+                    obs = self.llm.invoke(f"explain\ntopic={topic}\n{SYSTEM_ROLE}")
                 state["explanation"] = obs
                 self._log("THOUGHT", "已获得资料片段，据此生成讲解")
                 self._log("ACTION", "llm.explain")
@@ -203,7 +219,11 @@ class StudyMateAgent:
                     state["plan"].append(f"讲解知识点：{topic}（薄弱点补讲）")
 
         if state.get("degraded") and not state.get("answers"):
-            state["result"] = "工具异常已降级处理：未编造资料，已提示用户稍后重试"
+            if state.get("degraded_reason") == "no_material":
+                state["result"] = ("知识库未收录该主题：按约束不编造内容；请把对应课程资料（.txt/.md）"
+                                   "放入 data/course_materials/，或切换到「通用知识模式」再提问")
+            else:
+                state["result"] = "工具异常已降级处理：未编造资料，已提示用户稍后重试"
         else:
             state["result"] = f"完成，正确率 {state.get('score', 0):.0%}"
         self._log("FINISH", state["result"])
@@ -216,6 +236,23 @@ def _topic_from(goal: str) -> str:
     for k in ["ReAct", "Reflection", "Plan-and-Solve", "智能体", "大语言模型"]:
         if k in goal:
             return k
+    # 通用主题抽取：支持其他学科，如「学习微积分中的导数并出3道题」「帮我复习大学物理力学」
+    m = re.match(
+        r"^(?:请|麻烦|帮我|帮忙|我想|我要)?\s*"
+        r"(?:学习|学|复习|预习|讲解|讲讲|教我|了解一下|了解|关于)\s*"
+        r"(?:一下|下)?\s*(.+)$",
+        goal.strip(),
+    )
+    if m:
+        topic = m.group(1)
+        topic = re.split(r"[，,。；;.!！?？]", topic)[0]
+        topic = re.sub(
+            r"(?:并且|并|然后|再|同时)?\s*(?:帮我|给我)?\s*(?:出|生成)?\s*\d*\s*(?:道)?\s*(?:练习题|题目|题).*$",
+            "", topic)
+        topic = re.sub(r"(?:并|然后|再|同时)?\s*(?:检验我|考考我|自测).*$", "", topic)
+        topic = topic.strip(" 的")
+        if topic:
+            return topic[:24]
     return "智能体基础"
 
 

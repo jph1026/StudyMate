@@ -22,3 +22,5 @@ class AgentState(TypedDict, total=False):
     degraded: bool                # 是否处于降级路径（工具失败/资料缺失）
     tool_failures: int            # 工具真实抛出异常的累计次数
     awaiting_answers: bool        # 交互模式：题目已生成、暂停等待学生作答
+    degraded_reason: str          # 降级原因：tool_error / no_material
+    general: bool                 # 通用知识模式：知识库未收录，由模型自身知识回答

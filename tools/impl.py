@@ -84,6 +84,7 @@ class QuizGenerator:
         prompt = (
             f"quiz topic={topic}\nrefs={context}\ntype={question_type}, num={num}\n"
             "请按 JSON 数组输出题目，每题含 question 与 reference_answer。"
+            "若 refs 为空，依据你的通用学科知识围绕 topic 出题。"
         )
         from agent.llm import parse_json
         raw = self.llm.invoke(prompt)

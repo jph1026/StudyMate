@@ -29,10 +29,29 @@ if "seq" not in st.session_state:
 goal = st.text_input("输入学习目标", "学习第3章ReAct范式并出3道题检验我")
 mode = st.selectbox(
     "执行模式",
-    ["normal", "quiz_only"],
+    ["normal", "quiz_only", "general"],
     index=0,
-    format_func=lambda m: "正常（讲解 + 出题 + 批改 + 反思）" if m == "normal" else "只出题（跳过讲解）",
+    format_func=lambda m: {
+        "normal": "课程资料模式（讲解 + 出题 + 批改 + 反思）",
+        "quiz_only": "只出题（跳过讲解）",
+        "general": "通用知识模式（知识库未收录时由模型自身知识回答并标注）",
+    }.get(m, m),
 )
+
+with st.expander("📚 补充课程资料（可选：上传其他学科的 .txt / .md 文件，自动纳入检索）", expanded=False):
+    uploads = st.file_uploader("选择课程资料文件（可多选）", type=["txt", "md"],
+                               accept_multiple_files=True, key="materials_upload")
+    if uploads:
+        sig = [(f.name, len(f.getvalue())) for f in uploads]
+        if st.session_state.get("upload_sig") != sig:
+            mdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "course_materials")
+            os.makedirs(mdir, exist_ok=True)
+            for f in uploads:
+                with open(os.path.join(mdir, os.path.basename(f.name)), "wb") as out:
+                    out.write(f.getvalue())
+            st.session_state.upload_sig = sig
+            st.session_state.agent = StudyMateAgent(verbose=False)  # 重建 FAISS 索引
+            st.success(f"已保存 {len(uploads)} 个资料文件并重建知识库索引，可直接提问该学科内容")
 
 if st.button("开始学习"):
     st.session_state.seq += 1
