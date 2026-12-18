@@ -11,6 +11,9 @@ class AgentState(TypedDict, total=False):
     action: str                   # 本轮动作
     observation: str              # 工具观察
     history: List[str]            # 执行轨迹(可解释)
+    explanation: str                # 知识点讲解内容
+    questions: List[Dict[str, Any]] # LLM 生成的练习题（question / reference_answer）
+    score: Optional[float]          # 本轮正确率
     answers: List[Dict[str, Any]] # 作答与批改结果
     weak_points: List[str]        # 薄弱知识点
     iterations: int               # 迭代次数

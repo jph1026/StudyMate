@@ -111,6 +111,7 @@ class StudyMateAgent:
                     self._log("THOUGHT", "用户改为只出题，跳过讲解")
                     continue
                 obs = self.llm.invoke(f"explain\ntopic={topic}\n{SYSTEM_ROLE}")
+                state["explanation"] = obs
                 self._log("THOUGHT", "已获得资料片段，据此生成讲解")
                 self._log("ACTION", "llm.explain")
                 self._log("OBSERVATION", f"讲解约 {len(obs)} 字")
