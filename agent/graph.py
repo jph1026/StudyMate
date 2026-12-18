@@ -20,6 +20,9 @@ class StudyMateAgent:
         self.tools = tools or build_tools(self.llm)
         self.verbose = verbose
         self.logs = []
+        # 把 LLM 每次真实调用（model / response id / token / 耗时）写入执行日志
+        if hasattr(self.llm, "set_logger"):
+            self.llm.set_logger(self._log)
 
     def _log(self, stage, msg):
         line = f"[{stage}] {msg}"
@@ -76,7 +79,23 @@ class StudyMateAgent:
             if "检索" in step:
                 self._log("THOUGHT", "讲解需依据课程资料，先检索知识库")
                 self._log("ACTION", f"knowledge_search(query='{topic}', top_k=3)")
-                obs = self.tools["knowledge_search"](topic, top_k=3)
+                obs, last_err = None, None
+                for attempt in range(2):  # 首次调用 + 失败重试 1 次
+                    try:
+                        obs = self.tools["knowledge_search"](topic, top_k=3)
+                        last_err = None
+                        break
+                    except Exception as e:
+                        last_err = e
+                if last_err is not None:
+                    # 工具真实抛出异常：记录失败、重试后降级，不编造内容
+                    self._log("OBSERVATION",
+                              f"工具调用失败：knowledge_search 连续 2 次抛出 {type(last_err).__name__}: {last_err}；"
+                              "已按异常处理策略降级，不编造资料并提示用户稍后重试")
+                    state["degraded"] = True
+                    state["tool_failures"] = state.get("tool_failures", 0) + 1
+                    state["history"].append(f"工具失败:{type(last_err).__name__}")
+                    continue
                 if not obs:
                     self._log("OBSERVATION", "检索为空：资料中未找到，按约束不编造，降级为请求澄清")
                     state["degraded"] = True
@@ -85,6 +104,9 @@ class StudyMateAgent:
                 self._log("OBSERVATION", f"返回 {len(obs)} 条片段，最高相似度 {obs[0]['score']}")
                 state["history"].append(f"检索:{len(obs)}条")
             elif "讲解" in step:
+                if state.get("degraded"):
+                    self._log("THOUGHT", "检索不可用，无法依据课程资料讲解，按约束不编造，跳过讲解")
+                    continue
                 if mode == "quiz_only":
                     self._log("THOUGHT", "用户改为只出题，跳过讲解")
                     continue
@@ -94,6 +116,9 @@ class StudyMateAgent:
                 self._log("OBSERVATION", f"讲解约 {len(obs)} 字")
                 state["history"].append("讲解完成")
             elif "生成" in step or "出题" in step:
+                if state.get("degraded"):
+                    self._log("THOUGHT", "资料不可用，跳过出题，避免无依据命题")
+                    continue
                 quiz = self.tools["quiz_generator"](topic, "简答", 3)
                 self._log("THOUGHT", "讲解完成，生成练习题巩固")
                 self._log("ACTION", f"quiz_generator(topic='{topic}', num=3)")
@@ -101,6 +126,9 @@ class StudyMateAgent:
                 state["questions"] = quiz
                 state["history"].append("出题完成")
             elif "批改" in step or "反思" in step:
+                if state.get("degraded") and not state.get("questions"):
+                    self._log("THOUGHT", "前置工具不可用，无题目可批改，提前结束并保留降级结果")
+                    continue
                 total = len(state.get("questions", []))
                 correct = 0
                 for q in state.get("questions", []):
@@ -138,7 +166,10 @@ class StudyMateAgent:
                     self._log("REFLECT", "追加针对性变式题并更新学习计划")
                     state["plan"].append(f"讲解知识点：{topic}（薄弱点补讲）")
 
-        state["result"] = f"完成，正确率 {state.get('score', 0):.0%}"
+        if state.get("degraded") and not state.get("answers"):
+            state["result"] = "工具异常已降级处理：未编造资料，已提示用户稍后重试"
+        else:
+            state["result"] = f"完成，正确率 {state.get('score', 0):.0%}"
         self._log("FINISH", state["result"])
         return state
 

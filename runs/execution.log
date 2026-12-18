@@ -2,106 +2,180 @@
 
 
 ----- 典型任务完整执行记录 -----
-[PLAN] 目标「帮我学习第3章的ReAct范式，学完后出3道题检验我」拆分为 4 个子任务：['检索课程资料：定位第3章中关于ReAct范式的课程资料与核心内容', '讲解知识点：系统讲解ReAct范式的原理、流程与关键要点', '生成练习题：围绕ReAct范式生成3道检验题', '批改作答并反思：批改我的3道作答并给出反思与改进建议']
+[LLM] model=deepseek-flash id=2ae9f619-1f6f-410d-a330-c561385ef2f3 tokens=133 (prompt 127+completion 6) latency=0.898s
+[LLM] model=deepseek-flash id=ca44e816-2e1e-4585-9488-cbb25e368dfe tokens=216 (prompt 112+completion 104) latency=1.577s
+[PLAN] 目标「帮我学习第3章的ReAct范式，学完后出3道题检验我」拆分为 4 个子任务：['检索课程资料：定位第3章中关于ReAct范式的课程资料，提取核心概念、流程与示例', '讲解知识点：按资料讲解ReAct范式的定义、推理与行动循环、适用场景及常见误区', '生成练习题：围绕第3章ReAct范式生成3道检验题，覆盖概念理解、流程应用与场景判断', '批改作答并反思：收集我的3道题作答，逐题批改并给出解析，总结薄弱点与后续学习建议']
 [THOUGHT] 讲解需依据课程资料，先检索知识库
 [ACTION] knowledge_search(query='ReAct', top_k=3)
 [OBSERVATION] 返回 2 条片段，最高相似度 0.791
+[LLM] model=deepseek-flash id=5c88c3e9-4c3f-43c1-83ef-e5b40f3e37a1 tokens=240 (prompt 97+completion 143) latency=0.95s
 [THOUGHT] 已获得资料片段，据此生成讲解
 [ACTION] llm.explain
-[OBSERVATION] 讲解约 186 字
+[OBSERVATION] 讲解约 307 字
+[LLM] model=deepseek-flash id=a637cc4c-9f32-47f7-9799-d75abf083616 tokens=375 (prompt 128+completion 247) latency=1.466s
 [THOUGHT] 讲解完成，生成练习题巩固
 [ACTION] quiz_generator(topic='ReAct', num=3)
 [OBSERVATION] 生成 3 道题
+[LLM] model=deepseek-flash id=56ef168d-8d5e-4867-86a9-ddc43254a419 tokens=245 (prompt 199+completion 46) latency=0.418s
 [ACTION] answer_grader(question='ReAct 范式包含哪三个核心步...')
 [OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=1b316dff-e0f5-4a03-9686-40be88b6f20e tokens=208 (prompt 161+completion 47) latency=1.001s
 [ACTION] answer_grader(question='在 ReAct 中，Observ...')
 [OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=e48cf7f2-f553-435d-a3d4-447b7798a58d tokens=214 (prompt 178+completion 36) latency=0.706s
 [ACTION] answer_grader(question='请简述 ReAct 智能体完成一...')
 [OBSERVATION] correct=True, score=1
 [OBSERVATION] 本轮正确率 100% (3/3)
+[LLM] model=deepseek-flash id=1288c8d0-1bbf-4f6a-a737-b69dfd220124 tokens=178 (prompt 98+completion 80) latency=0.651s
 [REFLECT] 判定 pass=True，按正确率判定
 [FINISH] 完成，正确率 100%
 
 
------ T01 正常任务 | 目标：学习第3章ReAct范式并出3道题 | 耗时 7.061s -----
-[PLAN] 目标「学习第3章ReAct范式并出3道题」拆分为 4 个子任务：['检索课程资料：查找第3章ReAct范式的课程资料，确认核心概念、流程与示例', '讲解知识点：梳理ReAct范式的定义、推理与行动交替机制及典型应用场景', '生成练习题：围绕ReAct范式设计3道由浅入深的练习题', '批改作答并反思：核对3道题的参考答案，批改作答并总结易错点与改进方向']
+----- T01 正常任务 | 目标：学习第3章ReAct范式并出3道题 | 耗时 7.961s -----
+[LLM_TRACE] 真实接口调用 8 次（均含 model/response id/usage tokens），回退 0 次，tokens 合计 1789
+[LLM] model=deepseek-flash id=9f770bd9-fb71-4042-a1f8-4b42c831cfe4 tokens=129 (prompt 122+completion 7) latency=0.541s
+[LLM] model=deepseek-flash id=0293c28f-0e62-4f8e-a9ef-e1982e291f50 tokens=200 (prompt 107+completion 93) latency=0.694s
+[PLAN] 目标「学习第3章ReAct范式并出3道题」拆分为 4 个子任务：['检索课程资料：查找第3章ReAct范式的课程资料，梳理核心概念、流程与示例', '讲解知识点：围绕ReAct范式的定义、推理与行动循环、适用场景及局限进行系统讲解', '生成练习题：基于第3章内容设计3道覆盖概念理解、流程分析与应用设计的题目', '批改作答并反思：对3道题的作答进行批改评分，总结易错点并反思学习效果']
 [THOUGHT] 讲解需依据课程资料，先检索知识库
 [ACTION] knowledge_search(query='ReAct', top_k=3)
 [OBSERVATION] 返回 2 条片段，最高相似度 0.791
+[LLM] model=deepseek-flash id=d6f86acb-f668-47ce-b903-fcb37c96c197 tokens=144 (prompt 97+completion 47) latency=0.756s
 [THOUGHT] 已获得资料片段，据此生成讲解
 [ACTION] llm.explain
-[OBSERVATION] 讲解约 459 字
+[OBSERVATION] 讲解约 117 字
+[LLM] model=deepseek-flash id=683731a0-4d94-477a-934e-cb86b5d5dbbb tokens=401 (prompt 128+completion 273) latency=1.378s
 [THOUGHT] 讲解完成，生成练习题巩固
 [ACTION] quiz_generator(topic='ReAct', num=3)
 [OBSERVATION] 生成 3 道题
+[LLM] model=deepseek-flash id=8e38a178-b70f-4fb3-bc6a-20fae63e4e48 tokens=243 (prompt 205+completion 38) latency=0.647s
 [ACTION] answer_grader(question='请简述 ReAct 范式的三个核...')
 [OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=c330cdee-9166-44e3-b3f8-8f775f7c3f05 tokens=243 (prompt 193+completion 50) latency=1.332s
 [ACTION] answer_grader(question='在 ReAct 中，Observ...')
 [OBSERVATION] correct=True, score=1
-[ACTION] answer_grader(question='ReAct 范式与只进行推理而不...')
+[LLM] model=deepseek-flash id=34877682-fb12-4ee0-96d1-fd54c4649791 tokens=247 (prompt 196+completion 51) latency=0.704s
+[ACTION] answer_grader(question='ReAct 与“只推理不调用工具...')
 [OBSERVATION] correct=True, score=1
 [OBSERVATION] 本轮正确率 100% (3/3)
+[LLM] model=deepseek-flash id=f5503e22-8d5c-4990-8124-07477214979a tokens=182 (prompt 98+completion 84) latency=0.726s
 [REFLECT] 判定 pass=True，按正确率判定
 [FINISH] 完成，正确率 100%
 
------ T02 多步骤任务 | 目标：制定第2-4章学习计划并逐章自测 | 耗时 6.715s -----
-[PLAN] 目标「制定第2-4章学习计划并逐章自测」拆分为 4 个子任务：['检索课程资料：收集智能体基础第2-4章的课程讲义、教材章节与参考资料', '讲解知识点：按第2章、第3章、第4章顺序梳理核心概念、原理与关键方法', '生成练习题：为第2-4章分别生成覆盖重点与难点的自测题', '批改作答并反思：逐章核对自测答案，标注错题原因并总结薄弱知识点']
+----- T02 多步骤任务 | 目标：制定第2-4章学习计划并逐章自测 | 耗时 19.973s -----
+[LLM_TRACE] 真实接口调用 20 次（均含 model/response id/usage tokens），回退 0 次，tokens 合计 6750
+[LLM] model=deepseek-flash id=89ec2208-977e-4ee2-94bb-7d8893a09ad3 tokens=129 (prompt 123+completion 6) latency=0.402s
+[LLM] model=deepseek-flash id=f95eb5ce-5e92-49b2-a905-502d065f6cba tokens=188 (prompt 109+completion 79) latency=0.54s
+[PLAN] 目标「制定第2-4章学习计划并逐章自测」拆分为 10 个子任务：['检索第2-4章课程资料与学习目标', '讲解第2章核心知识点', '生成第2章练习题', '批改第2章作答并反思', '讲解第3章核心知识点', '生成第3章练习题', '批改第3章作答并反思', '讲解第4章核心知识点', '生成第4章练习题', '批改第4章作答并反思']
 [THOUGHT] 讲解需依据课程资料，先检索知识库
 [ACTION] knowledge_search(query='智能体基础', top_k=3)
 [OBSERVATION] 返回 2 条片段，最高相似度 0.745
+[LLM] model=deepseek-flash id=8083059f-c5d4-40d7-9fd0-1fcbb80743e7 tokens=211 (prompt 98+completion 113) latency=0.835s
 [THOUGHT] 已获得资料片段，据此生成讲解
 [ACTION] llm.explain
-[OBSERVATION] 讲解约 199 字
+[OBSERVATION] 讲解约 233 字
+[LLM] model=deepseek-flash id=d572c9e2-32be-4daf-aade-9f453f0e7b4a tokens=511 (prompt 117+completion 394) latency=2.637s
 [THOUGHT] 讲解完成，生成练习题巩固
 [ACTION] quiz_generator(topic='智能体基础', num=3)
 [OBSERVATION] 生成 3 道题
-[ACTION] answer_grader(question='请简述智能体与大语言模型的核心区...')
+[LLM] model=deepseek-flash id=d0dba6d0-b129-4b37-8ac5-6b584929b0f7 tokens=326 (prompt 287+completion 39) latency=0.505s
+[ACTION] answer_grader(question='智能体与大语言模型的核心区别是什...')
 [OBSERVATION] correct=True, score=1
-[ACTION] answer_grader(question='智能体具备工具调用、状态记忆与动...')
+[LLM] model=deepseek-flash id=03207dd3-8426-4789-932d-458e6ba568d1 tokens=308 (prompt 262+completion 46) latency=0.521s
+[ACTION] answer_grader(question='为什么说智能体能够完成单轮问答无...')
 [OBSERVATION] correct=True, score=1
-[ACTION] answer_grader(question='为什么说单轮问答无法完成多步骤任...')
+[LLM] model=deepseek-flash id=651373c9-385f-4c5d-ba3b-a751999629ba tokens=312 (prompt 270+completion 42) latency=0.379s
+[ACTION] answer_grader(question='请分别举例说明智能体的工具调用、...')
 [OBSERVATION] correct=True, score=1
 [OBSERVATION] 本轮正确率 100% (3/3)
+[LLM] model=deepseek-flash id=58cdfeb1-eddc-42bd-a50e-2706fb74f2a1 tokens=152 (prompt 98+completion 54) latency=0.596s
+[REFLECT] 判定 pass=True，按正确率判定
+[LLM] model=deepseek-flash id=c970a7f1-48d7-4b2b-a596-867e344ed122 tokens=232 (prompt 98+completion 134) latency=0.924s
+[THOUGHT] 已获得资料片段，据此生成讲解
+[ACTION] llm.explain
+[OBSERVATION] 讲解约 263 字
+[LLM] model=deepseek-flash id=d962a6a5-7c8a-444a-b367-1ae8e316d08d tokens=668 (prompt 117+completion 551) latency=3.038s
+[THOUGHT] 讲解完成，生成练习题巩固
+[ACTION] quiz_generator(topic='智能体基础', num=3)
+[OBSERVATION] 生成 3 道题
+[LLM] model=deepseek-flash id=ee9ecd3b-afaf-42cf-9321-f86cd305b337 tokens=402 (prompt 344+completion 58) latency=0.677s
+[ACTION] answer_grader(question='智能体与大语言模型的核心区别是什...')
+[OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=8cef5cb5-b7e4-4f24-88c8-343acd89e2b3 tokens=450 (prompt 392+completion 58) latency=0.715s
+[ACTION] answer_grader(question='为什么说智能体能够完成单轮问答无...')
+[OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=2b34da3e-e324-430d-ac47-741dec97fa7c tokens=436 (prompt 391+completion 45) latency=0.406s
+[ACTION] answer_grader(question='在设计智能体时，工具调用、状态记...')
+[OBSERVATION] correct=True, score=1
+[OBSERVATION] 本轮正确率 100% (3/3)
+[LLM] model=deepseek-flash id=ef6529c9-eee6-47dc-b85d-df0d3cc50005 tokens=175 (prompt 98+completion 77) latency=0.619s
+[REFLECT] 判定 pass=True，按正确率判定
+[LLM] model=deepseek-flash id=651a6efe-ac34-4bc3-92e6-9ccba22c6a90 tokens=218 (prompt 98+completion 120) latency=1.294s
+[THOUGHT] 已获得资料片段，据此生成讲解
+[ACTION] llm.explain
+[OBSERVATION] 讲解约 243 字
+[LLM] model=deepseek-flash id=0242aa3c-4bf9-4bd8-b1ea-2fd2638d5bb7 tokens=638 (prompt 117+completion 521) latency=3.344s
+[THOUGHT] 讲解完成，生成练习题巩固
+[ACTION] quiz_generator(topic='智能体基础', num=3)
+[OBSERVATION] 生成 3 道题
+[LLM] model=deepseek-flash id=9a20916e-1831-4876-9f55-acdaf73d6f26 tokens=415 (prompt 360+completion 55) latency=0.958s
+[ACTION] answer_grader(question='智能体与大语言模型的核心区别是什...')
+[OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=3cd833a3-eae3-462d-a51e-bb4f72ea768e tokens=413 (prompt 360+completion 53) latency=0.532s
+[ACTION] answer_grader(question='为什么说智能体能够完成单轮问答无...')
+[OBSERVATION] correct=True, score=1
+[LLM] model=deepseek-flash id=12615d33-7a6a-44bf-8c94-ea40413d4075 tokens=389 (prompt 348+completion 41) latency=0.429s
+[ACTION] answer_grader(question='请简述智能体的基本工作流程，并说...')
+[OBSERVATION] correct=True, score=1
+[OBSERVATION] 本轮正确率 100% (3/3)
+[LLM] model=deepseek-flash id=c66571f2-1ac7-45b2-8bc5-fe31114dbaf7 tokens=177 (prompt 98+completion 79) latency=0.618s
 [REFLECT] 判定 pass=True，按正确率判定
 [FINISH] 完成，正确率 100%
 
------ T03 信息缺失 | 目标：帮我复习一下 | 耗时 0.927s -----
+----- T03 信息缺失 | 目标：帮我复习一下 | 耗时 0.412s -----
+[LLM_TRACE] 真实接口调用 1 次（均含 model/response id/usage tokens），回退 0 次，tokens 合计 122
+[LLM] model=deepseek-flash id=de7a0515-a057-407f-b767-d603c8de9d35 tokens=122 (prompt 113+completion 9) latency=0.409s
 [THOUGHT] 用户目标缺少明确主题
 [ACTION] ask_clarification
 [OBSERVATION] 已向用户追问：请明确要复习/学习的章节或主题
 
------ T04 工具调用失败 | 目标：检索一个不存在的概念xyzzy | 耗时 1.675s -----
-[PLAN] 目标「检索一个不存在的概念xyzzy」拆分为 4 个子任务：['检索课程资料：在课程平台、教材目录与学术数据库中查找与“xyzzy”相关的资料，并记录检索范围、关键词与结果，确认该概念是否存在', '讲解知识点：基于检索结果说明“xyzzy”的定义、来源与相关背景；若未找到可靠资料，则明确说明该概念不存在或无法验证，并解释判断依据', '生成练习题：围绕“xyzzy”设计一组练习题，包含概念辨析、检索方法应用与证据判断类题目，并附参考答案', '批改作答并反思：批改练习题作答，指出错误与依据不足之处，反思检索策略与结论可靠性，总结如何识别和验证不存在的概念']
+----- T04 工具调用失败 | 目标：学习第3章ReAct范式并出3道题 | 耗时 1.843s -----
+[FAULT_INJECT] 向工具 knowledge_search 注入 ConnectionError（模拟外部检索服务超时）
+[LLM_TRACE] 真实接口调用 2 次（均含 model/response id/usage tokens），回退 0 次，tokens 合计 311
+[LLM] model=deepseek-flash id=b539030d-df33-4462-b511-cac05dd11527 tokens=129 (prompt 122+completion 7) latency=0.814s
+[LLM] model=deepseek-flash id=869369c8-edda-4cf4-9633-e581acad84cf tokens=182 (prompt 107+completion 75) latency=1.027s
+[PLAN] 目标「学习第3章ReAct范式并出3道题」拆分为 4 个子任务：['检索课程资料：查找第3章ReAct范式的课程资料与相关阅读材料', '讲解知识点：梳理ReAct范式的核心概念、推理与行动循环及典型应用', '生成练习题：围绕ReAct范式设计3道练习题', '批改作答并反思：对3道题的作答进行批改，总结易错点并反思学习效果']
 [THOUGHT] 讲解需依据课程资料，先检索知识库
-[ACTION] knowledge_search(query='xyzzy', top_k=3)
-[OBSERVATION] 检索为空：资料中未找到，按约束不编造，降级为请求澄清
-[THOUGHT] 讲解需依据课程资料，先检索知识库
-[ACTION] knowledge_search(query='xyzzy', top_k=3)
-[OBSERVATION] 检索为空：资料中未找到，按约束不编造，降级为请求澄清
-[THOUGHT] 讲解需依据课程资料，先检索知识库
-[ACTION] knowledge_search(query='xyzzy', top_k=3)
-[OBSERVATION] 检索为空：资料中未找到，按约束不编造，降级为请求澄清
-[THOUGHT] 讲解需依据课程资料，先检索知识库
-[ACTION] knowledge_search(query='xyzzy', top_k=3)
-[OBSERVATION] 检索为空：资料中未找到，按约束不编造，降级为请求澄清
-[FINISH] 完成，正确率 0%
+[ACTION] knowledge_search(query='ReAct', top_k=3)
+[OBSERVATION] 工具调用失败：knowledge_search 连续 2 次抛出 ConnectionError: 注入故障：knowledge_search 服务连接超时；已按异常处理策略降级，不编造资料并提示用户稍后重试
+[THOUGHT] 检索不可用，无法依据课程资料讲解，按约束不编造，跳过讲解
+[THOUGHT] 资料不可用，跳过出题，避免无依据命题
+[THOUGHT] 前置工具不可用，无题目可批改，提前结束并保留降级结果
+[FINISH] 工具异常已降级处理：未编造资料，已提示用户稍后重试
 
------ T05 用户修改需求 | 目标：学习ReAct范式但只出题不要讲解 | 耗时 4.588s -----
-[PLAN] 目标「学习ReAct范式但只出题不要讲解」拆分为 4 个子任务：['检索ReAct范式相关课程资料', '讲解ReAct范式的核心知识点', '生成ReAct范式练习题', '批改作答并反思']
+----- T05 用户修改需求 | 目标：学习ReAct范式但只出题不要讲解 | 耗时 6.737s -----
+[LLM_TRACE] 真实接口调用 7 次（均含 model/response id/usage tokens），回退 0 次，tokens 合计 1345
+[LLM] model=deepseek-flash id=658271c7-8d0a-4a18-af2f-68ac2aad03b6 tokens=128 (prompt 120+completion 8) latency=0.583s
+[LLM] model=deepseek-flash id=ee8bae83-8d50-42a1-89b4-778e9526d0c1 tokens=142 (prompt 105+completion 37) latency=0.936s
+[PLAN] 目标「学习ReAct范式但只出题不要讲解」拆分为 4 个子任务：['检索关于ReAct范式的课程资料与权威文献', '讲解ReAct范式的核心知识点', '生成针对ReAct范式的练习题', '批改作答并反思学习效果']
 [THOUGHT] 讲解需依据课程资料，先检索知识库
 [ACTION] knowledge_search(query='ReAct', top_k=3)
 [OBSERVATION] 返回 2 条片段，最高相似度 0.791
 [THOUGHT] 用户改为只出题，跳过讲解
+[LLM] model=deepseek-flash id=1ccf9e40-e45e-4484-9678-c7d670c60d55 tokens=372 (prompt 128+completion 244) latency=1.477s
 [THOUGHT] 讲解完成，生成练习题巩固
 [ACTION] quiz_generator(topic='ReAct', num=3)
 [OBSERVATION] 生成 3 道题
-[ACTION] answer_grader(question='请简述 ReAct 范式的三个核...')
+[LLM] model=deepseek-flash id=3f084d80-d0f3-4bf4-83b2-7f308aec6a51 tokens=175 (prompt 145+completion 30) latency=0.592s
+[ACTION] answer_grader(question='ReAct 范式的三个核心步骤是...')
 [OBSERVATION] correct=False, score=0
+[LLM] model=deepseek-flash id=bf8c35df-3f64-4cff-a9df-72d6d8a99029 tokens=166 (prompt 115+completion 51) latency=1.372s
 [ACTION] answer_grader(question='在 ReAct 中，Observ...')
 [OBSERVATION] correct=False, score=0
-[ACTION] answer_grader(question='ReAct 中 Thought、...')
+[LLM] model=deepseek-flash id=b52b93d2-1a9a-4b31-bee5-b379e109d32b tokens=200 (prompt 144+completion 56) latency=0.581s
+[ACTION] answer_grader(question='为什么 ReAct 要交替进行推...')
 [OBSERVATION] correct=False, score=0
 [OBSERVATION] 本轮正确率 0% (0/3)
+[LLM] model=deepseek-flash id=2cc39962-273e-4526-ac05-c2a998eb3054 tokens=162 (prompt 98+completion 64) latency=1.178s
 [REFLECT] 判定 pass=False，按正确率判定
 [REFLECT] 追加针对性变式题并更新学习计划
 [THOUGHT] 用户改为只出题，跳过讲解

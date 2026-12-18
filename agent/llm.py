@@ -6,6 +6,7 @@
 import json
 import os
 import re
+import time
 from typing import Dict
 
 
@@ -15,16 +16,30 @@ class BaseLLM:
 
 
 class DeepSeekLLM(BaseLLM):
-    """真实 DeepSeek-V3（OpenAI 兼容接口）。"""
-    def __init__(self, model: str = "deepseek-chat"):
+    """真实 DeepSeek-V3（OpenAI 兼容接口）。
+
+    每次调用都会记录可核验的调用凭证：model / response id / usage token / 耗时，
+    若调用失败回退本地模拟器，会显式写入一条 fallback 记录（不再静默）。
+    """
+    def __init__(self, model: str = "deepseek-chat", logger=None):
         from openai import OpenAI
         self.model = model
         self.client = OpenAI(
             api_key=os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("OPENAI_API_KEY"),
             base_url=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
         )
+        self.calls = []          # 每次 LLM 调用的记录（真实调用或回退）
+        self._logger = logger    # 可选日志回调 fn(stage, msg)
+
+    def set_logger(self, fn):
+        self._logger = fn
+
+    def _emit(self, stage, msg):
+        if self._logger:
+            self._logger(stage, msg)
 
     def invoke(self, prompt: str) -> str:
+        t0 = time.time()
         try:
             resp = self.client.chat.completions.create(
                 model=self.model,
@@ -35,8 +50,27 @@ class DeepSeekLLM(BaseLLM):
                 temperature=0.2,
                 max_tokens=2048,
             )
+            latency = round(time.time() - t0, 3)
+            usage = getattr(resp, "usage", None)
+            rec = {
+                "fallback": False,
+                "model": getattr(resp, "model", self.model),
+                "response_id": getattr(resp, "id", None),
+                "prompt_tokens": getattr(usage, "prompt_tokens", None) if usage else None,
+                "completion_tokens": getattr(usage, "completion_tokens", None) if usage else None,
+                "total_tokens": getattr(usage, "total_tokens", None) if usage else None,
+                "latency": latency,
+            }
+            self.calls.append(rec)
+            self._emit("LLM", f"model={rec['model']} id={rec['response_id']} "
+                              f"tokens={rec['total_tokens']} (prompt {rec['prompt_tokens']}+completion {rec['completion_tokens']}) "
+                              f"latency={latency}s")
             return resp.choices[0].message.content or ""
         except Exception as e:
+            latency = round(time.time() - t0, 3)
+            rec = {"fallback": True, "error": f"{type(e).__name__}: {str(e)[:160]}", "latency": latency}
+            self.calls.append(rec)
+            self._emit("LLM_FALLBACK", f"真实接口调用失败，回退本地模拟器：{rec['error']}")
             # 真实调用失败（网络/额度/密钥）时回退到离线模拟器，保证系统仍可运行
             return LocalSimLLM().invoke(prompt)
 
@@ -66,7 +100,15 @@ def parse_json(text, default=None):
 class LocalSimLLM(BaseLLM):
     """离线确定性模拟器：让系统在没有 API Key 时也能真实运行并产生日志。"""
 
+    def __init__(self, logger=None):
+        self.calls = []
+        self._logger = logger
+
+    def set_logger(self, fn):
+        self._logger = fn
+
     def invoke(self, prompt: str) -> str:
+        self.calls.append({"fallback": False, "model": "local-sim", "local": True})
         p = prompt
         if "generate_plan" in p:
             topic = _extract(p, "topic=", default="课程知识点")

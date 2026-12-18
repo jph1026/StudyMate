@@ -16,3 +16,5 @@ class AgentState(TypedDict, total=False):
     iterations: int               # 迭代次数
     result: str                   # 最终结果
     need_reflect: bool            # 是否需要反思
+    degraded: bool                # 是否处于降级路径（工具失败/资料缺失）
+    tool_failures: int            # 工具真实抛出异常的累计次数
