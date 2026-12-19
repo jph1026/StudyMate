@@ -147,7 +147,9 @@ class LocalSimLLM(BaseLLM):
             return json.dumps({"intent": "normal"}, ensure_ascii=False)
         if "reflect_check" in p:
             m = re.search(r"score=([0-9.]+)", p)
-            score = float(m.group(1)) if m else 0.8
+            score = float(m.group(1)) if m else 80
+            if score > 1:          # 百分制平均分 → 0-1 比例
+                score /= 100
             ok = score >= 0.8
             return json.dumps({
                 "pass": ok,
@@ -162,11 +164,12 @@ class LocalSimLLM(BaseLLM):
             ref_t, ans_t = _tokens(ref), _tokens(ans)
             # 学生作答要点被参考答案覆盖的比例（按较短一方归一，避免长参考答案误杀简短正确作答）
             overlap = len(ref_t & ans_t) / max(1, min(len(ref_t), len(ans_t)))
-            good = overlap >= 0.45
+            pts = max(0, min(100, int(round(overlap * 100))))
+            good = pts >= 60
             return json.dumps({
-                "score": 1 if good else 0,
+                "score": pts,
                 "correct": good,
-                "feedback": f"作答要点与参考答案重合度 {overlap:.0%}" + ("，判定正确" if good else "，判定未掌握"),
+                "feedback": f"作答要点与参考答案重合度 {overlap:.0%}，本题得分 {pts}/100" + ("，判定达标" if good else "，判定未掌握"),
             }, ensure_ascii=False)
         if "explain" in p:
             topic = _extract(p, "topic=", default="该主题")

@@ -241,6 +241,7 @@ class StudyMateAgent:
                     continue
                 total = len(state.get("questions", []))
                 correct = 0
+                total_points = 0
                 wrong_qs = []
                 for q in state.get("questions", []):
                     # 作答来源：策略字符串（perfect/poor）或逐题列表（交互模式=学生本人作答）
@@ -257,21 +258,31 @@ class StudyMateAgent:
                         stud = _default_answer(ans_i)
                     ans_i += 1
                     g = self.tools["answer_grader"](q["question"], q["reference_answer"], stud)
-                    correct += int(g.get("score", 0))
-                    if not int(g.get("score", 0)):
+                    try:
+                        pts = max(0, min(100, int(round(float(g.get("score", 0))))))
+                    except (TypeError, ValueError):
+                        pts = 0
+                    passed_q = pts >= 60
+                    if passed_q:
+                        correct += 1
+                    else:
                         wrong_qs.append(q)
-                    state["answers"].append({**q, "student": stud, **g})
+                    total_points += pts
+                    state["answers"].append({**q, "student": stud, **g, "score": pts, "correct": passed_q})
                     self._log("ACTION", f"answer_grader(question='{q['question'][:16]}...')")
-                    self._log("OBSERVATION", f"correct={g['correct']}, score={g['score']}")
-                score = correct / total if total else 0
+                    self._log("OBSERVATION", f"correct={passed_q}, score={pts}/100")
+                score = (total_points / (100 * total)) if total else 0
                 state["score"] = score
-                self._log("OBSERVATION", f"本轮正确率 {score:.0%} ({correct}/{total})")
+                state["total_points"] = total_points
+                self._log("OBSERVATION", f"本轮平均得分 {total_points}/{100 * total} = {score:.0%}"
+                                         f"（{correct}/{total} 题达到 60 分及格线）")
 
                 # Reflection 节点：把答错的题目一并交给模型，便于定位具体薄弱知识点
                 wrong_brief = "；".join(q["question"][:40] for q in wrong_qs)[:300] or "无"
                 raw = self.llm.invoke(
-                    f"reflect_check\nscore={score}\nwrong_questions={wrong_brief}\n"
-                    + ('请判断学生本轮是否达到掌握标准（正确率≥80% 视为达标），结合 wrong_questions 指出具体薄弱知识点，仅输出 JSON：'
+                    f"reflect_check\nscore={score * 100:.0f}\nwrong_questions={wrong_brief}\n"
+                    + ('score 是本轮百分制平均分（满分 100）。请判断学生本轮是否达到掌握标准（平均分≥80 视为达标），'
+                       '结合 wrong_questions 指出具体薄弱知识点，仅输出 JSON：'
                        '{"pass": true 或 false, "analysis": "简要分析", "weak_points": ["具体薄弱知识点，达标时为空数组"]}\n')
                     + SYSTEM_ROLE
                 )
@@ -308,7 +319,7 @@ class StudyMateAgent:
             else:
                 state["result"] = "工具异常已降级处理：未编造资料，已提示用户稍后重试"
         else:
-            state["result"] = f"完成，正确率 {state.get('score', 0):.0%}"
+            state["result"] = f"完成，平均得分 {state.get('score', 0) * 100:.0f} 分（{state.get('score', 0):.0%}）"
         self._log("FINISH", state["result"])
         return state
 

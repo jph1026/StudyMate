@@ -29,7 +29,8 @@ def run_case(goal, answers=None, mode="normal", fault_inject=None):
         state = agent.run(goal, student_answers=answers, mode=mode)
     elapsed = time.time() - t0
     logs = buf.getvalue()
-    correct = sum(int(a.get("score", 0)) for a in state["answers"])
+    correct = sum(1 for a in state["answers"] if a.get("correct"))
+    points = sum(int(a.get("score", 0)) for a in state["answers"])
     total = len(state["answers"])
     passed = bool(state["result"])
     save_run(goal, state["current"], correct, total, passed)
@@ -38,7 +39,7 @@ def run_case(goal, answers=None, mode="normal", fault_inject=None):
     fallbacks = [c for c in calls if c.get("fallback")]
     return {
         "goal": goal, "mode": mode, "steps": state["current"],
-        "correct": correct, "total": total, "score": state.get("score"),
+        "correct": correct, "points": points, "total": total, "score": state.get("score"),
         "elapsed": round(elapsed, 3), "passed": passed,
         "weak_points": state["weak_points"], "logs": logs,
         "degraded": bool(state.get("degraded")), "tool_failures": state.get("tool_failures", 0),

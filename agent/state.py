@@ -13,8 +13,9 @@ class AgentState(TypedDict, total=False):
     history: List[str]            # 执行轨迹(可解释)
     explanation: str                # 知识点讲解内容
     questions: List[Dict[str, Any]] # LLM 生成的练习题（question / reference_answer）
-    score: Optional[float]          # 本轮正确率
-    answers: List[Dict[str, Any]] # 作答与批改结果
+    score: Optional[float]          # 本轮平均得分（0-1，各题百分制得分的均值/100）
+    total_points: int              # 本轮各题百分制得分之和（满分 100×题数）
+    answers: List[Dict[str, Any]] # 作答与批改结果（每题 score 为 0-100）
     weak_points: List[str]        # 薄弱知识点
     iterations: int               # 迭代次数
     result: str                   # 最终结果

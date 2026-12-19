@@ -89,7 +89,8 @@ if st.button("开始学习"):
         "stage": stage,
     }
     if stage == "done":
-        save_run(goal, state["current"], sum(int(a.get("score", 0)) for a in state["answers"]),
+        save_run(goal, state["current"],
+                 sum(1 for a in state["answers"] if a.get("correct")),
                  len(state["answers"]), True)
 
 task = st.session_state.task
@@ -127,7 +128,7 @@ else:
         st.subheader("📝 练习题（请作答）")
         for i, q in enumerate(questions, 1):
             st.markdown(f"**第 {i} 题：** {q.get('question', '')}")
-        st.caption("你的答案会交给 answer_grader 逐题批改，本轮正确率与是否需要补讲由它决定。")
+        st.caption("你的答案会交给 answer_grader 逐题批改，每题按 0-100 分打分；本轮平均得分与是否需要补讲由它决定。")
         for i, q in enumerate(questions, 1):
             st.text_area(f"第 {i} 题作答", key=f"ans_{seq}_{i}", height=68,
                          placeholder="在这里写下你的答案…")
@@ -140,7 +141,7 @@ else:
             task.update({"state": state2, "logs": list(agent.logs), "stage": "done"})
             st.session_state.task = task
             save_run(task["goal"], state2["current"],
-                     sum(int(a.get("score", 0)) for a in state2["answers"]),
+                     sum(1 for a in state2["answers"] if a.get("correct")),
                      len(state2["answers"]), True)
             st.rerun()
         with st.expander(f"执行过程（截至出题，共 {len(task['logs'])} 行）", expanded=False):
@@ -150,8 +151,12 @@ else:
         if questions and state.get("answers"):
             st.subheader("✅ 批改与反馈")
             for i, a in enumerate(state["answers"], 1):
-                mark = "✅ 正确" if a.get("correct") else "❌ 错误"
-                with st.expander(f"第 {i} 题 {mark}（得分 {a.get('score', 0)}）", expanded=True):
+                try:
+                    pts = max(0, min(100, int(round(float(a.get("score", 0))))))
+                except (TypeError, ValueError):
+                    pts = 0
+                mark = "✅ 正确" if pts >= 85 else ("⚠️ 部分正确" if pts >= 60 else "❌ 错误")
+                with st.expander(f"第 {i} 题 {mark}（得分 {pts}/100）", expanded=True):
                     st.markdown(f"**题目：** {a.get('question', '')}")
                     st.markdown(f"**你的作答：** {a.get('student', '') or '（未填写）'}")
                     st.markdown(f"**参考答案：** {a.get('reference_answer', '')}")
@@ -162,7 +167,7 @@ else:
         if state.get("weak_points"):
             st.warning("薄弱知识点：" + "、".join(state["weak_points"]) + "（已写入错题表，建议针对薄弱点补讲）")
         elif state.get("score") is not None:
-            st.info(f"本轮正确率 {state['score']:.0%}")
+            st.info(f"本轮平均得分 {state['score'] * 100:.0f} 分（{state['score']:.0%}）")
 
         with st.expander(f"执行过程（思考 / 行动 / 观察，共 {len(task['logs'])} 行）", expanded=False):
             st.code("\n".join(task["logs"]), language="text")
