@@ -24,9 +24,13 @@ class DeepSeekLLM(BaseLLM):
     def __init__(self, model: str = "deepseek-chat", logger=None):
         from openai import OpenAI
         self.model = model
+        # 单次请求最长等待 40 秒、失败最多重试 1 次：避免接口偶发卡住时页面长时间无响应；
+        # 仍然失败会走 except 分支显式记录 [LLM_FALLBACK] 并回退本地模拟器。
         self.client = OpenAI(
             api_key=os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("OPENAI_API_KEY"),
             base_url=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+            timeout=40.0,
+            max_retries=1,
         )
         self.calls = []          # 每次 LLM 调用的记录（真实调用或回退）
         self._logger = logger    # 可选日志回调 fn(stage, msg)
